@@ -144,7 +144,6 @@ class AgentOrchestrator(
                     tc.copy(id = id)
                 }
 
-                // Only save an assistant message if it has text OR tool calls.
                 val assistantId = if (text.isNotBlank() || normalizedCalls.isNotEmpty()) {
                     val id = UUID.randomUUID().toString()
                     db.messageDao().insert(
@@ -279,7 +278,11 @@ class AgentOrchestrator(
             appendLine("You have tools that operate inside the user's granted project folder.")
             appendLine("Prefer using tools over describing what you would do.")
             appendLine("When the task is complete, call core.finish_task with a concise report.")
-            appendLine("For Three.js projects, use the UMD build: <script src=\"https://unpkg.com/three@0.160.0/build/three.min.js\"></script> and use global THREE.* (no import statements, no npm).")
+            appendLine("For Three.js projects, use ES modules from CDN:")
+            appendLine("<script type=\"module\">import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';</script>")
+            appendLine("Do NOT use build/three.min.js (removed in r160).")
+            appendLine("If using OrbitControls, use an importmap mapping 'three' and 'three/addons/' to https://unpkg.com/three@0.160.0/.")
+            appendLine("Always size the renderer to window.innerWidth and window.innerHeight, and update on window resize.")
             appendLine("After writing a web app or game, call core.run_preview so the user can see it.")
             appendLine("Keep the final user-facing reply to 1–3 sentences. Do not narrate intermediate steps.")
             appendLine()
