@@ -1,5 +1,6 @@
 package com.aisandbox.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,25 +22,38 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
     val agents by container.database.agentDao().observeAll()
         .collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
-    var showDialog by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var baseUrl by remember { mutableStateOf("https://openrouter.ai/api/v1") }
-    var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
+
+    var showProviderDialog by remember { mutableStateOf(false) }
+    var showAgentDialog by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<ProviderConfigEntity?>(null) }
+    var editingAgent by remember { mutableStateOf<AgentEntity?>(null) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
-                navigationIcon = { IconButton(onClick = onBack) { Text("back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Text("←") } },
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showDialog = true },
-                icon = { Text("+") },
-                text = { Text("Provider") },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        editingAgent = null
+                        showAgentDialog = true
+                    },
+                    icon = { Text("+") },
+                    text = { Text("Agent") },
+                )
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        editingProvider = null
+                        showProviderDialog = true
+                    },
+                    icon = { Text("+") },
+                    text = { Text("Provider") },
+                )
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -49,7 +63,12 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
         ) {
             item { Text("Providers", style = MaterialTheme.typography.titleMedium) }
             items(providers, key = { it.id }) { p ->
-                Card {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        editingProvider = p
+                        showProviderDialog = true
+                    }
+                ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(p.displayName, style = MaterialTheme.typography.titleMedium)
                         Text(p.baseUrl, style = MaterialTheme.typography.bodySmall)
@@ -61,66 +80,274 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
                     }
                 }
             }
+
             item {
-                Text("Agents", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 16.dp))
+                Text(
+                    "Agents",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
             }
             items(agents, key = { it.id }) { a ->
-                Card {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        editingAgent = a
+                        showAgentDialog = true
+                    }
+                ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(a.name + (if (a.isDefault) " (default)" else ""),
-                            style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            a.name + (if (a.isDefault) " (default)" else ""),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                         Text("Model: ${a.model}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Max turns: ${a.maxTurns}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
         }
     }
 
-    if (showDialog) {
+    if (showProviderDialog) {
+        val existing = editingProvider
+        var name by remember(existing?.id) { mutableStateOf(existing?.displayName ?: "") }
+        var baseUrl by remember(existing?.id) { mutableStateOf(existing?.baseUrl ?: "https://api.deepseek.com/v1") }
+        var apiKey by remember(existing?.id) { mutableStateOf("") }
+        var model by remember(existing?.id) { mutableStateOf(existing?.defaultModel ?: "deepseek-chat") }
+        var type by remember(existing?.id) { mutableStateOf(existing?.providerType ?: "openai-compatible") }
+
         AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text("Add provider") },
+            onDismissRequest = { showProviderDialog = false },
+            title = { Text(if (existing == null) "Add provider" else "Edit provider") },
             text = {
-                Column {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display name") })
-                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Base URL") })
-                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API key") })
-                    OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Default model") })
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Display name") }, singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = baseUrl, onValueChange = { baseUrl = it },
+                        label = { Text("Base URL") }, singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = apiKey, onValueChange = { apiKey = it },
+                        label = {
+                            Text(
+                                if (existing != null && container.credentialStore.has(existing.apiKeyRef))
+                                    "API key (leave blank to keep)"
+                                else "API key"
+                            )
+                        },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it },
+                        label = { Text("Default model") },
+                        supportingText = { Text("DeepSeek: deepseek-chat · OpenRouter: anthropic/claude-sonnet-4.5") },
+                        singleLine = true,
+                    )
+                    Text(
+                        "Provider type: $type",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (name.isNotBlank() && baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()) {
+                    if (name.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank() &&
+                        (existing != null || apiKey.isNotBlank())
+                    ) {
                         scope.launch {
-                            val keyRef = "provider_${System.currentTimeMillis()}"
-                            container.credentialStore.put(keyRef, apiKey)
-                            val providerId = UUID.randomUUID().toString()
-                            container.database.providerConfigDao().insert(ProviderConfigEntity(
-                                id = providerId, displayName = name, providerType = "openai-compatible",
-                                baseUrl = baseUrl.trimEnd('/'), apiKeyRef = keyRef, defaultModel = model,
-                                extraHeadersJson = null, enabled = true,
-                                createdAt = System.currentTimeMillis(),
-                            ))
-                            val hasDefault = container.database.agentDao().getDefault() != null
-                            container.database.agentDao().insert(AgentEntity(
-                                id = UUID.randomUUID().toString(),
-                                name = "$name agent",
-                                providerId = providerId, model = model,
-                                systemPrompt = "You are a helpful coding assistant working in an Android IDE.",
-                                temperature = null,
-                                allowedCapabilitiesJson = """["project.files.read","project.files.write","project.files.delete","preview.control","preview.read","preferences.write"]""",
-                                contextLimit = null, maxTurns = 20,
-                                isDefault = !hasDefault,
-                                createdAt = System.currentTimeMillis(),
-                            ))
-                            showDialog = false
-                            name = ""; baseUrl = "https://openrouter.ai/api/v1"; apiKey = ""; model = ""
+                            if (existing == null) {
+                                val keyRef = "provider_${System.currentTimeMillis()}"
+                                container.credentialStore.put(keyRef, apiKey)
+                                val providerId = UUID.randomUUID().toString()
+                                container.database.providerConfigDao().insert(
+                                    ProviderConfigEntity(
+                                        id = providerId,
+                                        displayName = name.trim(),
+                                        providerType = "openai-compatible",
+                                        baseUrl = baseUrl.trim().trimEnd('/'),
+                                        apiKeyRef = keyRef,
+                                        defaultModel = model.trim(),
+                                        extraHeadersJson = null,
+                                        enabled = true,
+                                        createdAt = System.currentTimeMillis(),
+                                    )
+                                )
+                                val hasDefault = container.database.agentDao().getDefault() != null
+                                container.database.agentDao().insert(
+                                    AgentEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        name = "${name.trim()} agent",
+                                        providerId = providerId,
+                                        model = model.trim(),
+                                        systemPrompt = "You are a helpful coding assistant working in an Android IDE.",
+                                        temperature = null,
+                                        allowedCapabilitiesJson = """["project.files.read","project.files.write","project.files.delete","preview.control","preview.read","preferences.write"]""",
+                                        contextLimit = null,
+                                        maxTurns = 20,
+                                        isDefault = !hasDefault,
+                                        createdAt = System.currentTimeMillis(),
+                                    )
+                                )
+                            } else {
+                                if (apiKey.isNotBlank()) {
+                                    container.credentialStore.put(existing.apiKeyRef, apiKey)
+                                }
+                                container.database.providerConfigDao().insert(
+                                    existing.copy(
+                                        displayName = name.trim(),
+                                        baseUrl = baseUrl.trim().trimEnd('/'),
+                                        defaultModel = model.trim(),
+                                    )
+                                )
+                            }
+                            showProviderDialog = false
                         }
                     }
-                }) { Text("Add") }
+                }) { Text(if (existing == null) "Add" else "Save") }
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancel") } },
+            dismissButton = {
+                Row {
+                    if (existing != null) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                container.database.providerConfigDao().delete(existing)
+                                container.credentialStore.delete(existing.apiKeyRef)
+                                showProviderDialog = false
+                            }
+                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(onClick = { showProviderDialog = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+
+    if (showAgentDialog) {
+        val existing = editingAgent
+        var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+        var model by remember(existing?.id) { mutableStateOf(existing?.model ?: "deepseek-chat") }
+        var systemPrompt by remember(existing?.id) {
+            mutableStateOf(existing?.systemPrompt ?: "You are a helpful coding assistant working in an Android IDE.")
+        }
+        var maxTurns by remember(existing?.id) { mutableStateOf((existing?.maxTurns ?: 20).toString()) }
+        var isDefault by remember(existing?.id) { mutableStateOf(existing?.isDefault ?: false) }
+        var providerIndex by remember(existing?.id) {
+            mutableIntStateOf(
+                providers.indexOfFirst { it.id == existing?.providerId }.coerceAtLeast(0)
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAgentDialog = false },
+            title = { Text(if (existing == null) "Add agent" else "Edit agent") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (providers.isEmpty()) {
+                        Text("Add a provider first.")
+                    } else {
+                        Text("Provider: ${providers[providerIndex].displayName}",
+                            style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = {
+                                providerIndex = (providerIndex - 1 + providers.size) % providers.size
+                            }) { Text("◀") }
+                            TextButton(onClick = {
+                                providerIndex = (providerIndex + 1) % providers.size
+                            }) { Text("▶") }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Name") }, singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it },
+                        label = { Text("Model") },
+                        supportingText = { Text("deepseek-chat · deepseek-reasoner") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = systemPrompt, onValueChange = { systemPrompt = it },
+                        label = { Text("System prompt") }, maxLines = 4,
+                    )
+                    OutlinedTextField(
+                        value = maxTurns,
+                        onValueChange = { maxTurns = it.filter { c -> c.isDigit() } },
+                        label = { Text("Max turns") }, singleLine = true,
+                    )
+                    Row {
+                        Checkbox(checked = isDefault, onCheckedChange = { isDefault = it })
+                        Text("Default agent", modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = providers.isNotEmpty() && name.isNotBlank() && model.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            val chosenProvider = providers[providerIndex]
+                            val turns = maxTurns.toIntOrNull()?.coerceIn(1, 100) ?: 20
+                            if (isDefault) {
+                                val all = container.database.agentDao().observeAll()
+                                // clear default flag on all agents
+                                val snapshot = agents
+                                snapshot.forEach { a ->
+                                    if (a.isDefault) container.database.agentDao().insert(a.copy(isDefault = false))
+                                }
+                            }
+                            if (existing == null) {
+                                container.database.agentDao().insert(
+                                    AgentEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        name = name.trim(),
+                                        providerId = chosenProvider.id,
+                                        model = model.trim(),
+                                        systemPrompt = systemPrompt,
+                                        temperature = null,
+                                        allowedCapabilitiesJson = """["project.files.read","project.files.write","project.files.delete","preview.control","preview.read","preferences.write"]""",
+                                        contextLimit = null,
+                                        maxTurns = turns,
+                                        isDefault = isDefault || container.database.agentDao().getDefault() == null,
+                                        createdAt = System.currentTimeMillis(),
+                                    )
+                                )
+                            } else {
+                                container.database.agentDao().insert(
+                                    existing.copy(
+                                        name = name.trim(),
+                                        providerId = chosenProvider.id,
+                                        model = model.trim(),
+                                        systemPrompt = systemPrompt,
+                                        maxTurns = turns,
+                                        isDefault = isDefault || existing.isDefault,
+                                    )
+                                )
+                            }
+                            showAgentDialog = false
+                        }
+                    }
+                ) { Text(if (existing == null) "Add" else "Save") }
+            },
+            dismissButton = {
+                Row {
+                    if (existing != null) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                container.database.agentDao().delete(existing)
+                                showAgentDialog = false
+                            }
+                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }
+                    TextButton(onClick = { showAgentDialog = false }) { Text("Cancel") }
+                }
+            },
         )
     }
 }
