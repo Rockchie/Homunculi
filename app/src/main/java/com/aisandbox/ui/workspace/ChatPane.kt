@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
 
@@ -16,48 +18,119 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
     val messages by vm.messages.collectAsState()
     val isRunning by vm.isRunning.collectAsState()
     val pendingTool by vm.pendingTool.collectAsState()
+    val error by vm.error.collectAsState()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, isRunning) {
+        val target = messages.size + if (isRunning) 1 else 0
+        if (target > 0) listState.animateScrollToItem(target - 1)
     }
 
     Column(modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(messages, key = { it.id }) { msg -> MessageBubble(msg) }
-            if (isRunning) {
-                item {
+        PaneHeader(
+            title = "Conversation",
+            subtitle = if (isRunning) "Working…" else "Ready",
+        )
+        HorizontalDivider()
+
+        error?.let { msg ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Row(
+                    Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        pendingTool?.let { "running $it" } ?: "Thinking...",
+                        msg,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(8.dp),
+                        modifier = Modifier.weight(1f),
                     )
+                    TextButton(onClick = vm::clearError) { Text("Dismiss") }
                 }
             }
         }
+
+        if (messages.isEmpty() && !isRunning) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    Text("No messages yet", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Ask the agent to create a project or edit files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(messages, key = { it.id }) { msg -> MessageBubble(msg) }
+                if (isRunning) {
+                    item(key = "running") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(4.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                pendingTool?.let { "Running $it" } ?: "Thinking…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         HorizontalDivider()
-        Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Message agent...") },
-                enabled = !isRunning,
-                maxLines = 5,
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = { if (input.isNotBlank()) { vm.send(input.trim()); input = "" } },
-                enabled = input.isNotBlank() && !isRunning,
-            ) { Text("Send") }
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+            Row(
+                Modifier.fillMaxWidth().padding(10.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message agent…") },
+                    enabled = !isRunning,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        if (input.isNotBlank()) {
+                            vm.send(input.trim())
+                            input = ""
+                        }
+                    },
+                    enabled = input.isNotBlank() && !isRunning,
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                ) { Text("Send") }
+            }
         }
     }
 }
@@ -66,22 +139,49 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
 private fun MessageBubble(msg: MessageEntity) {
     val isUser = msg.role == "user"
     val isTool = msg.role == "tool"
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-    ) {
+    val alignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Surface(
             color = when {
                 isUser -> MaterialTheme.colorScheme.primaryContainer
-                isTool -> MaterialTheme.colorScheme.tertiaryContainer
-                else -> MaterialTheme.colorScheme.surfaceVariant
+                isTool -> MaterialTheme.colorScheme.surfaceVariant
+                else -> MaterialTheme.colorScheme.secondaryContainer
             },
-            shape = MaterialTheme.shapes.medium,
+            shape = RoundedCornerShape(
+                topStart = 16.dp,
+                topEnd = 16.dp,
+                bottomStart = if (isUser) 16.dp else 4.dp,
+                bottomEnd = if (isUser) 4.dp else 16.dp,
+            ),
             modifier = Modifier.widthIn(max = 460.dp),
         ) {
-            Column(Modifier.padding(10.dp)) {
-                if (isTool) Text("tool", style = MaterialTheme.typography.labelSmall)
-                Text(msg.content ?: "", style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.padding(12.dp)) {
+                if (isTool) {
+                    Text(
+                        "tool · ${msg.toolCallId ?: ""}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                } else if (!isUser) {
+                    Text(
+                        "homunculus",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                val raw = msg.content?.takeIf { it.isNotBlank() } ?: "(tool call)"
+                val text = if (isTool && raw.length > 1200) raw.take(1200) + "\n… (truncated)" else raw
+                Text(
+                    text,
+                    style = if (isTool) {
+                        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                )
             }
         }
     }
