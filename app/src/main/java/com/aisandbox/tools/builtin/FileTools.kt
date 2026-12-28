@@ -1,57 +1,169 @@
 package com.aisandbox.tools.builtin
 
+import android.net.Uri
 import com.aisandbox.tools.Capability
 import com.aisandbox.tools.Tool
 import com.aisandbox.tools.ToolContext
 import com.aisandbox.tools.ToolResult
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.zip.ZipInputStream
 
-private fun JsonObject.str(name: String): String? =
-    this[name]?.jsonPrimitive?.contentOrNull
-
-private fun JsonObject.reqStr(name: String): String =
-    str(name) ?: error("missing required argument: $name")
+private fun JsonObject.str(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
+private fun JsonObject.reqStr(name: String): String = str(name) ?: error("missing required argument: $name")
+private fun JsonObject.intOr(name: String, default: Int): Int = this[name]?.jsonPrimitive?.intOrNull ?: default
 
 class ListFilesTool : Tool {
     override val id = "core.list_files"
-    override val version = "1.0"
-    override val description = "List files and directories at a path inside the project folder."
+    override val version = "1.2"
+    override val description = "List files and directories. Set recursive=true for a full tree."
     override val capability = Capability.FILES_READ
-    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""
+    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"recursive":{"type":"boolean"}},"required":["path"]}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
         val path = args.str("path") ?: ""
-        val entries = ctx.safBroker.listFiles(uri, path)
+        val recursive = args.str("recursive")?.toBoolean() ?: false
+        val out = mutableListOf<String>()
+        listRec(ctx, uri, path, recursive, out, 0, 500)
         return ToolResult.Success(
-            entries.joinToString("\n").ifEmpty { "(empty)" },
-            mapOf("count" to entries.size.toString()),
+            out.joinToString("\n").ifEmpty { "(empty)" },
+            mapOf("count" to out.size.toString()),
         )
+    }
+
+    private suspend fun listRec(
+        ctx: ToolContext, uri: Uri, path: String, recursive: Boolean,
+        out: MutableList<String>, depth: Int, maxEntries: Int,
+    ) {
+        if (out.size >= maxEntries || depth > 8) return
+        val entries = ctx.safBroker.listFiles(uri, path)
+        for (entry in entries) {
+            if (out.size >= maxEntries) return
+            val isDir = entry.endsWith("/")
+            val name = entry.trimEnd('/')
+            out += "  ".repeat(depth) + entry
+            if (isDir && recursive) {
+                val childPath = if (path.isEmpty()) name else "$path/$name"
+                listRec(ctx, uri, childPath, recursive, out, depth + 1, maxEntries)
+            }
+        }
     }
 }
 
 class ReadFileTool : Tool {
     override val id = "core.read_file"
-    override val version = "1.0"
-    override val description = "Read a UTF-8 text file inside the project folder (max 4 MB, text only)."
+    override val version = "1.1"
+    override val description = "Read a UTF-8 text file. For files larger than the limit, use offset/limit to page through in chunks."
     override val capability = Capability.FILES_READ
-    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""
+    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","description":"Char offset to start (default 0)"},"limit":{"type":"integer","description":"Max chars (default 20000, max 50000)"}},"required":["path"]}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
         val path = args.reqStr("path")
-        val bytes = ctx.safBroker.readFile(uri, path)
-            ?: return ToolResult.Error("File not found, binary, or too large (limit 4 MB): $path")
-        if (bytes.contains(0.toByte())) {
-            return ToolResult.Error("Refusing to read binary file: $path")
+        val offset = args.intOr("offset", 0).coerceAtLeast(0)
+        val limit = args.intOr("limit", 20000).coerceIn(1, 50000)
+        val bytes = ctx.safBroker.readFile(uri, path, maxBytes = 10 * 1024 * 1024)
+            ?: return ToolResult.Error("File not found, binary, or too large (>10 MB): $path")
+        if (bytes.contains(0.toByte())) return ToolResult.Error("Refusing to read binary file: $path")
+        val full = String(bytes, Charsets.UTF_8)
+        val total = full.length
+        if (offset >= total) return ToolResult.Error("Offset $offset beyond end of file (length $total)")
+        val end = minOf(offset + limit, total)
+        val slice = full.substring(offset, end)
+        val header = if (offset == 0 && end == total) "Full file ($total chars):"
+        else "Showing chars $offset..$end of $total (use offset=$end for next chunk):"
+        return ToolResult.Success("$header\n$slice")
+    }
+}
+
+class SearchFilesTool : Tool {
+    override val id = "core.search_files"
+    override val version = "1.0"
+    override val description = "Search for a substring or regex in text files. Returns file:line: text matches."
+    override val capability = Capability.FILES_READ
+    override val parametersJson = """{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"},"max_results":{"type":"integer"}},"required":["pattern"]}"""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+        val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
+        val pattern = args.reqStr("pattern")
+        val path = args.str("path") ?: ""
+        val useRegex = args.str("regex")?.toBoolean() ?: false
+        val max = args.intOr("max_results", 50).coerceIn(1, 200)
+        val matcher: (String) -> Boolean = if (useRegex) {
+            val re = try { Regex(pattern) } catch (t: Throwable) { return ToolResult.Error("bad regex: ${t.message}") }
+            { re.containsMatchIn(it) }
+        } else { { it.contains(pattern) } }
+        val hits = mutableListOf<String>()
+        searchRec(ctx, uri, path, matcher, hits, max)
+        return ToolResult.Success(
+            if (hits.isEmpty()) "(no matches)" else hits.joinToString("\n"),
+            mapOf("count" to hits.size.toString()),
+        )
+    }
+
+    private suspend fun searchRec(
+        ctx: ToolContext, uri: Uri, path: String,
+        matcher: (String) -> Boolean, hits: MutableList<String>, max: Int,
+    ) {
+        if (hits.size >= max) return
+        val entries = ctx.safBroker.listFiles(uri, path)
+        for (entry in entries) {
+            if (hits.size >= max) return
+            val isDir = entry.endsWith("/")
+            val name = entry.trimEnd('/')
+            val childPath = if (path.isEmpty()) name else "$path/$name"
+            if (isDir) {
+                searchRec(ctx, uri, childPath, matcher, hits, max)
+            } else {
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (ext in setOf("zip","png","jpg","jpeg","gif","webp","glb","gltf","wasm","jar","apk","so")) continue
+                val bytes = ctx.safBroker.readFile(uri, childPath, maxBytes = 2 * 1024 * 1024) ?: continue
+                if (bytes.contains(0.toByte())) continue
+                val text = String(bytes, Charsets.UTF_8)
+                text.lines().forEachIndexed { i, line ->
+                    if (hits.size >= max) return
+                    if (matcher(line)) hits += "$childPath:${i + 1}: ${line.take(200)}"
+                }
+            }
         }
-        var text = String(bytes, Charsets.UTF_8)
-        if (text.length > 100_000) {
-            text = text.take(100_000) + "\n... [truncated]"
+    }
+}
+
+class UnzipTool : Tool {
+    override val id = "core.unzip"
+    override val version = "1.0"
+    override val description = "Extract a ZIP archive from the project folder to a destination folder. Max 50 MB archive, 5 MB per entry."
+    override val capability = Capability.FILES_WRITE
+    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"dest":{"type":"string","description":"Destination folder (default: zip path without .zip)"}},"required":["path"]}"""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+        val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
+        val zipPath = args.reqStr("path")
+        val dest = args.str("dest") ?: zipPath.removeSuffix(".zip")
+        val bytes = ctx.safBroker.readFile(uri, zipPath, maxBytes = 50 * 1024 * 1024)
+            ?: return ToolResult.Error("ZIP not found or > 50 MB: $zipPath")
+        var count = 0
+        var skipped = 0
+        try {
+            ZipInputStream(bytes.inputStream()).use { zis ->
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val cleanName = entry.name.replace("..", "_").trimStart('/')
+                    val outPath = if (dest.isEmpty()) cleanName else "$dest/$cleanName"
+                    val data = zis.readBytes()
+                    if (data.size > 5 * 1024 * 1024) { skipped++; continue }
+                    ctx.safBroker.writeFile(uri, outPath, data)
+                    count++
+                }
+            }
+        } catch (t: Throwable) {
+            return ToolResult.Error("unzip failed after $count files: ${t.message}")
         }
-        return ToolResult.Success(text)
+        return ToolResult.Success("extracted $count files to $dest/ (skipped $skipped oversized entries)")
     }
 }
 
