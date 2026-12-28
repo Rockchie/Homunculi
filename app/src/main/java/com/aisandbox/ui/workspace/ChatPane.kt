@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
 
@@ -20,10 +21,16 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
     val pendingTool by vm.pendingTool.collectAsState()
     val error by vm.error.collectAsState()
     var input by remember { mutableStateOf("") }
+    var showTools by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size, isRunning) {
-        val target = messages.size + if (isRunning) 1 else 0
+    val visibleMessages = remember(messages, showTools) {
+        if (showTools) messages
+        else messages.filter { it.role != "tool" }
+    }
+
+    LaunchedEffect(visibleMessages.size, isRunning) {
+        val target = visibleMessages.size + if (isRunning) 1 else 0
         if (target > 0) listState.animateScrollToItem(target - 1)
     }
 
@@ -31,6 +38,11 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
         PaneHeader(
             title = "Conversation",
             subtitle = if (isRunning) "Working…" else "Ready",
+            actions = {
+                TextButton(onClick = { showTools = !showTools }) {
+                    Text(if (showTools) "Hide tools" else "Show tools")
+                }
+            },
         )
         HorizontalDivider()
 
@@ -49,13 +61,15 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = vm::clearError) { Text("Dismiss") }
                 }
             }
         }
 
-        if (messages.isEmpty() && !isRunning) {
+        if (visibleMessages.isEmpty() && !isRunning) {
             Box(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -80,7 +94,7 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(messages, key = { it.id }) { msg -> MessageBubble(msg) }
+                items(visibleMessages, key = { it.id }) { msg -> MessageBubble(msg) }
                 if (isRunning) {
                     item(key = "running") {
                         Row(
@@ -172,7 +186,7 @@ private fun MessageBubble(msg: MessageEntity) {
                     )
                     Spacer(Modifier.height(4.dp))
                 }
-                val raw = msg.content?.takeIf { it.isNotBlank() } ?: "(tool call)"
+                val raw = msg.content?.takeIf { it.isNotBlank() } ?: "(no output)"
                 val text = if (isTool && raw.length > 1200) raw.take(1200) + "\n… (truncated)" else raw
                 Text(
                     text,
