@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,12 +36,17 @@ fun PreviewPane(
     onClearLogs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showConsole by remember { mutableStateOf(false) }
+
     Column(modifier.fillMaxSize()) {
         PaneHeader(
             title = "Preview",
             subtitle = session?.url ?: if (hasFolder) "Not running" else "Grant a folder first",
             actions = {
                 if (session != null) {
+                    TextButton(onClick = { showConsole = !showConsole }) {
+                        Text(if (showConsole) "Hide console" else "Console (${consoleLogs.size})")
+                    }
                     TextButton(onClick = onRefresh) { Text("↻") }
                     TextButton(onClick = onStop) { Text("■") }
                 } else if (hasFolder) {
@@ -74,25 +80,18 @@ fun PreviewPane(
                 }
             }
         } else {
-            var showConsole by remember { mutableStateOf(true) }
-
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
                 key(session.projectId) {
                     PreviewWebView(
                         session = session,
                         onConsoleLog = onConsoleLog,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
                     )
-                }
-            }
-
-            HorizontalDivider()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { showConsole = !showConsole }) {
-                    Text(if (showConsole) "Hide console (${consoleLogs.size})" else "Console (${consoleLogs.size})")
                 }
             }
 
@@ -101,7 +100,10 @@ fun PreviewPane(
                 ConsolePanel(
                     logs = consoleLogs,
                     onClear = onClearLogs,
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.35f)
+                        .clipToBounds(),
                 )
             }
         }
@@ -188,7 +190,7 @@ private fun ConsolePanel(
     }
     Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Console", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
