@@ -141,9 +141,7 @@ class AgentOrchestrator(
                 val normalizedCalls = toolCalls.map { tc ->
                     val id = if (tc.id.isBlank() || !seen.add(tc.id)) {
                         "call_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-                    } else {
-                        tc.id
-                    }
+                    } else tc.id
                     tc.copy(id = id)
                 }
 
@@ -282,14 +280,27 @@ class AgentOrchestrator(
             appendLine("You are working inside an Android AI harness called Homunculi.")
             appendLine("You have tools that operate inside the user's granted project folder.")
             appendLine("Prefer using tools over describing what you would do.")
-            appendLine("When the task is complete, call core.finish_task with a concise report.")
-            appendLine("For Three.js projects, use ES modules from CDN:")
+            appendLine()
+            appendLine("# How to handle large files")
+            appendLine("- `core.read_file` returns a chunk by default (20K chars). For larger files, call it repeatedly with `offset=20000`, `offset=40000`, etc. The response tells you the total length.")
+            appendLine("- `core.search_files` finds text without reading whole files. Use this before reading: search first, read the hits.")
+            appendLine("- `core.list_files` with `recursive=true` shows the full project tree.")
+            appendLine("- Never `read_file` on binary files (`.zip`, `.png`, `.jpg`, `.glb`, `.gltf`, `.wasm`). Read refuses binary — use `core.unzip` on ZIPs.")
+            appendLine()
+            appendLine("# Working with archives")
+            appendLine("If the user gives you a ZIP: (1) `core.unzip(path)` to extract it. (2) `core.list_files(path=..., recursive=true)` to see structure. (3) Read the README/handoff file first (usually small, single read). (4) Read source files one at a time — chunk large ones with offset/limit. Never read the archive itself.")
+            appendLine()
+            appendLine("# Three.js")
+            appendLine("Use ES modules from CDN:")
             appendLine("<script type=\"module\">import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';</script>")
             appendLine("Do NOT use build/three.min.js (removed in r160).")
-            appendLine("If using OrbitControls, use an importmap mapping 'three' and 'three/addons/' to https://unpkg.com/three@0.160.0/.")
-            appendLine("Always size the renderer to window.innerWidth and window.innerHeight, and update on window resize.")
-            appendLine("After writing a web app or game, call core.run_preview so the user can see it.")
-            appendLine("Keep the final user-facing reply to 1–3 sentences. Do not narrate intermediate steps.")
+            appendLine("If using OrbitControls, add an importmap mapping 'three' and 'three/addons/' to https://unpkg.com/three@0.160.0/.")
+            appendLine("Always size the renderer to window.innerWidth/innerHeight and update on resize.")
+            appendLine()
+            appendLine("# Finishing")
+            appendLine("When done, call `core.finish_task` with a concise report.")
+            appendLine("Keep the final user-facing reply to 1–3 sentences. Don't narrate intermediate steps.")
+            appendLine("After writing a web app or game, call `core.run_preview` so the user sees it.")
             appendLine()
             if (project.instructions.isNotBlank()) {
                 appendLine("# Project instructions")
@@ -315,7 +326,7 @@ class AgentOrchestrator(
             visibleTools.forEach { appendLine("- ${it.id}: ${it.description}") }
         }
 
-        val messages = mutableListOf(ChatMessage(ChatMessage.Role.SYSTEM, systemPrompt))
+        val rawMessages = mutableListOf(ChatMessage(ChatMessage.Role.SYSTEM, systemPrompt))
         history.forEach { m ->
             val role = when (m.role) {
                 "system" -> ChatMessage.Role.SYSTEM
@@ -325,23 +336,34 @@ class AgentOrchestrator(
                 else -> ChatMessage.Role.USER
             }
             val parsedCalls = m.toolCallsJson?.let {
-                try {
-                    json.decodeFromString<List<ToolCall>>(it)
-                } catch (_: Throwable) {
-                    emptyList()
-                }
+                try { json.decodeFromString<List<ToolCall>>(it) } catch (_: Throwable) { emptyList() }
             } ?: emptyList()
             val content = m.content?.let { c ->
                 if (m.role == "tool") truncate(c, 20_000) else truncate(c, 100_000)
             }
-            messages += ChatMessage(
-                role = role,
-                content = content,
-                toolCallId = m.toolCallId,
-                toolCalls = parsedCalls,
+            rawMessages += ChatMessage(
+                role = role, content = content,
+                toolCallId = m.toolCallId, toolCalls = parsedCalls,
             )
         }
-        return messages
+
+        val validToolCallIds = HashSet<String>()
+        val sanitized = ArrayList<ChatMessage>(rawMessages.size)
+        for (m in rawMessages) {
+            when {
+                m.role == ChatMessage.Role.ASSISTANT -> {
+                    if (m.content.isNullOrBlank() && m.toolCalls.isEmpty()) continue
+                    m.toolCalls.forEach { validToolCallIds.add(it.id) }
+                    sanitized.add(m)
+                }
+                m.role == ChatMessage.Role.TOOL -> {
+                    val id = m.toolCallId
+                    if (id != null && validToolCallIds.contains(id)) sanitized.add(m)
+                }
+                else -> sanitized.add(m)
+            }
+        }
+        return sanitized
     }
 
     private fun setRunState(threadId: String, state: RunState) {
@@ -350,16 +372,10 @@ class AgentOrchestrator(
 
     private fun parseCapabilities(s: String): Set<String> = try {
         json.decodeFromString<List<String>>(s).toSet()
-    } catch (_: Throwable) {
-        emptySet()
-    }
+    } catch (_: Throwable) { emptySet() }
 
     private fun parseHeaders(s: String?): Map<String, String> {
         if (s.isNullOrBlank()) return emptyMap()
-        return try {
-            json.decodeFromString<Map<String, String>>(s)
-        } catch (_: Throwable) {
-            emptyMap()
-        }
+        return try { json.decodeFromString<Map<String, String>>(s) } catch (_: Throwable) { emptyMap() }
     }
 }
