@@ -87,4 +87,67 @@ fun AdaptiveShell(
                 previewPane()
             }
         }
-        widthDp >= 600 -> TwoPane(chatPane, filesPane, preview
+        widthDp >= 600 -> TwoPane(chatPane, filesPane, previewPane)
+        else -> SinglePane(chatPane, filesPane, previewPane)
+    }
+}
+
+@Composable
+private fun TwoPane(
+    chat: @Composable () -> Unit,
+    files: @Composable () -> Unit,
+    preview: @Composable () -> Unit,
+) {
+    var tab by remember { mutableIntStateOf(0) }
+    Row(Modifier.fillMaxSize()) {
+        Surface(Modifier.weight(1f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+            chat()
+        }
+        VerticalDivider()
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            TabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Files") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Preview") })
+            }
+            Box(Modifier.fillMaxSize()) { if (tab == 0) files() else preview() }
+        }
+    }
+}
+
+@Composable
+private fun SinglePane(
+    chat: @Composable () -> Unit,
+    files: @Composable () -> Unit,
+    preview: @Composable () -> Unit,
+) {
+    var tab by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            when (tab) {
+                0 -> chat()
+                1 -> files()
+                2 -> preview()
+            }
+        }
+        NavigationBar {
+            NavigationBarItem(
+                selected = tab == 0,
+                onClick = { tab = 0 },
+                icon = { Text("C") },
+                label = { Text("Chat") },
+            )
+            NavigationBarItem(
+                selected = tab == 1,
+                onClick = { tab = 1 },
+                icon = { Text("F") },
+                label = { Text("Files") },
+            )
+            NavigationBarItem(
+                selected = tab == 2,
+                onClick = { tab = 2 },
+                icon = { Text("P") },
+                label = { Text("Preview") },
+            )
+        }
+    }
+}
