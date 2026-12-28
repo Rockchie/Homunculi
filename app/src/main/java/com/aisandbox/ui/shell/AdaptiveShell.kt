@@ -36,6 +36,7 @@ fun AdaptiveShell(
     chatPane: @Composable () -> Unit,
     filesPane: @Composable () -> Unit,
     previewPane: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val folding = rememberFoldingFeature()
     val widthDp = LocalConfiguration.current.screenWidthDp
@@ -43,66 +44,47 @@ fun AdaptiveShell(
     val isHorizontal = folding?.orientation == FoldingFeature.Orientation.HORIZONTAL
 
     when {
-        isHalfOpened && isHorizontal -> Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) { previewPane() }
+        isHalfOpened && isHorizontal -> Column(modifier.fillMaxSize()) {
+            Surface(Modifier.weight(1f).fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+                previewPane()
+            }
             HorizontalDivider(Modifier.padding(vertical = 2.dp))
-            Row(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f)) { chatPane() }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                Surface(Modifier.weight(1f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+                    chatPane()
+                }
                 VerticalDivider(Modifier.padding(horizontal = 2.dp))
-                Box(Modifier.weight(1f)) { filesPane() }
+                Surface(Modifier.weight(1f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+                    filesPane()
+                }
             }
         }
-        isHalfOpened -> Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) { chatPane() }
+        isHalfOpened -> Row(modifier.fillMaxSize()) {
+            Surface(Modifier.weight(1f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+                chatPane()
+            }
             VerticalDivider(Modifier.padding(horizontal = 2.dp))
-            Column(Modifier.weight(1f)) {
-                Box(Modifier.weight(1.5f)) { previewPane() }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Surface(Modifier.weight(1.5f).fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+                    previewPane()
+                }
                 HorizontalDivider(Modifier.padding(vertical = 2.dp))
-                Box(Modifier.weight(1f)) { filesPane() }
+                Surface(Modifier.weight(1f).fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+                    filesPane()
+                }
             }
         }
-        widthDp >= 840 -> Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) { chatPane() }
-            VerticalDivider()
-            Box(Modifier.weight(1f)) { filesPane() }
-            VerticalDivider()
-            Box(Modifier.weight(1.2f)) { previewPane() }
-        }
-        widthDp >= 600 -> TwoPane(chatPane, filesPane, previewPane)
-        else -> SinglePane(chatPane, filesPane, previewPane)
-    }
-}
-
-@Composable
-private fun TwoPane(chat: @Composable () -> Unit, files: @Composable () -> Unit, preview: @Composable () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
-    Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { chat() }
-        VerticalDivider()
-        Column(Modifier.weight(1f)) {
-            TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Files") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Preview") })
+        widthDp >= 840 -> Row(modifier.fillMaxSize()) {
+            Surface(Modifier.weight(1.1f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+                chatPane()
             }
-            Box(Modifier.fillMaxSize()) { if (tab == 0) files() else preview() }
+            VerticalDivider()
+            Surface(Modifier.weight(1.0f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+                filesPane()
+            }
+            VerticalDivider()
+            Surface(Modifier.weight(1.3f).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) {
+                previewPane()
+            }
         }
-    }
-}
-
-@Composable
-private fun SinglePane(chat: @Composable () -> Unit, files: @Composable () -> Unit, preview: @Composable () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            when (tab) { 0 -> chat(); 1 -> files(); 2 -> preview() }
-        }
-        NavigationBar {
-            NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                icon = { Text("C") }, label = { Text("Chat") })
-            NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                icon = { Text("F") }, label = { Text("Files") })
-            NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
-                icon = { Text("P") }, label = { Text("Preview") })
-        }
-    }
-}
+        widthDp >= 600 -> TwoPane(chatPane, filesPane, preview
