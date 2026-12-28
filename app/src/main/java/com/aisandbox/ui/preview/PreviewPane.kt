@@ -1,7 +1,10 @@
 package com.aisandbox.ui.preview
 
 import android.annotation.SuppressLint
+import android.graphics.Color
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -71,7 +74,7 @@ fun PreviewPane(
                 }
             }
         } else {
-            var showConsole by remember { mutableStateOf(false) }
+            var showConsole by remember { mutableStateOf(true) }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(session.projectId) {
@@ -98,7 +101,7 @@ fun PreviewPane(
                 ConsolePanel(
                     logs = consoleLogs,
                     onClear = onClearLogs,
-                    modifier = Modifier.fillMaxWidth().height(140.dp),
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
                 )
             }
         }
@@ -119,6 +122,7 @@ private fun PreviewWebView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
+                setBackgroundColor(Color.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
@@ -127,15 +131,36 @@ private fun PreviewWebView(
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 
                 addJavascriptInterface(
                     ConsoleBridge { line -> currentOnConsoleLog(line) },
                     "AiSandboxBridge",
                 )
 
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                        val level = when (msg.messageLevel()) {
+                            ConsoleMessage.MessageLevel.ERROR -> "error"
+                            ConsoleMessage.MessageLevel.WARNING -> "warn"
+                            else -> "log"
+                        }
+                        currentOnConsoleLog("[$level] ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})")
+                        return true
+                    }
+                }
+
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        currentOnConsoleLog("[nav] loaded $url")
                         view?.evaluateJavascript(CONSOLE_PATCH_JS, null)
+                    }
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        error: android.webkit.WebResourceError?,
+                    ) {
+                        currentOnConsoleLog("[error] ${request?.url} → ${error?.description}")
                     }
                 }
                 loadUrl(session.url)
@@ -191,8 +216,11 @@ private fun ConsolePanel(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                         ),
-                        color = if (line.contains("[error]")) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurface,
+                        color = when {
+                            line.contains("[error]") -> MaterialTheme.colorScheme.error
+                            line.contains("[nav]") -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
                     )
                 }
             }
@@ -221,7 +249,7 @@ private const val CONSOLE_PATCH_JS = """
   console.warn  = function() { window.AiSandboxBridge.warn(fmt(arguments));  oWarn.apply(console, arguments); };
   console.error = function() { window.AiSandboxBridge.error(fmt(arguments)); oErr.apply(console, arguments); };
   window.addEventListener('error', function(e) {
-    window.AiSandboxBridge.error('Uncaught: ' + e.message);
+    window.AiSandboxBridge.error('Uncaught: ' + e.message + ' @ ' + (e.filename || ''));
   });
   window.addEventListener('unhandledrejection', function(e) {
     window.AiSandboxBridge.error('Unhandled rejection: ' + (e.reason && e.reason.message || e.reason));
