@@ -9,6 +9,7 @@ plugins {
 android {
     namespace = "com.aisandbox"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.aisandbox"
         minSdk = 26
@@ -16,6 +17,22 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+
+    signingConfigs {
+        create("debugPermanent") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debugPermanent")
+        }
+    }
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
