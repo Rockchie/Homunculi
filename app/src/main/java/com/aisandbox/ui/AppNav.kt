@@ -24,6 +24,8 @@ import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.di.AppContainer
 import com.aisandbox.ui.projects.ProjectListViewModel
 import com.aisandbox.ui.settings.ProviderConfigScreen
+import com.aisandbox.ui.shell.VerticalResizeHandle
+import com.aisandbox.ui.workspace.WorkspacePaneMode
 import com.aisandbox.ui.workspace.WorkspaceScreen
 
 enum class RailSection { CHAT, PROJECTS, ARTIFACTS, SETTINGS }
@@ -52,7 +54,6 @@ fun AppNav(container: AppContainer) {
     var splitFraction by remember { mutableStateOf(0.65f) }
 
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Persistent left icon rail
         Surface(
             modifier = Modifier.fillMaxHeight().width(64.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -62,33 +63,32 @@ fun AppNav(container: AppContainer) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
-                        showNewProjectDialog = true
-                    },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = CircleShape,
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable { showNewProjectDialog = true }
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("+", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    }
+                    Text("+", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(Modifier.height(4.dp))
 
-                RailButton("💬", "Chat", section == RailSection.CHAT) {
+                RailButton("💬", section == RailSection.CHAT) {
                     section = RailSection.CHAT
                     if (!sidebarVisible && isWide) sidebarVisible = true
                 }
-                RailButton("📁", "Projects", section == RailSection.PROJECTS) {
+                RailButton("📁", section == RailSection.PROJECTS) {
                     section = RailSection.PROJECTS
                     if (!sidebarVisible && isWide) sidebarVisible = true
                 }
-                RailButton("🧩", "Artifacts", section == RailSection.ARTIFACTS) {
+                RailButton("🧩", section == RailSection.ARTIFACTS) {
                     section = RailSection.ARTIFACTS
                     sidebarVisible = false
                 }
-                RailButton("⚙", "Settings", section == RailSection.SETTINGS) {
+                RailButton("⚙", section == RailSection.SETTINGS) {
                     section = RailSection.SETTINGS
                     sidebarVisible = false
                 }
@@ -97,7 +97,6 @@ fun AppNav(container: AppContainer) {
 
                 RailButton(
                     icon = if (sidebarVisible) "◀" else "▶",
-                    label = "Sidebar",
                     selected = sidebarVisible,
                 ) {
                     sidebarVisible = !sidebarVisible
@@ -105,7 +104,6 @@ fun AppNav(container: AppContainer) {
             }
         }
 
-        // Resizable Projects sidebar
         if (sidebarVisible && (section == RailSection.PROJECTS || section == RailSection.CHAT)) {
             Box(Modifier.fillMaxHeight().width(sidebarWidthDp.dp)) {
                 SidebarPane(
@@ -122,14 +120,12 @@ fun AppNav(container: AppContainer) {
                 VerticalResizeHandle(
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
                     onDrag = { deltaPx ->
-                        val density = 2f
-                        sidebarWidthDp = (sidebarWidthDp + deltaPx / density).coerceIn(200f, 420f)
+                        sidebarWidthDp = (sidebarWidthDp + deltaPx / 2f).coerceIn(200f, 420f)
                     },
                 )
             }
         }
 
-        // Main content: split workspace or full-page settings/artifacts
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (section) {
                 RailSection.SETTINGS -> ProviderConfigScreen(
@@ -154,9 +150,8 @@ fun AppNav(container: AppContainer) {
                         )
                     } else if (isWide) {
                         Row(Modifier.fillMaxSize()) {
-                            val total = 1f
                             val leftWeight = splitFraction.coerceIn(0.35f, 0.75f)
-                            val rightWeight = (total - leftWeight).coerceIn(0.25f, 0.65f)
+                            val rightWeight = (1f - leftWeight).coerceIn(0.25f, 0.65f)
                             Box(Modifier.weight(leftWeight).fillMaxHeight()) {
                                 WorkspaceScreen(
                                     projectId = pid,
@@ -168,8 +163,7 @@ fun AppNav(container: AppContainer) {
                             VerticalResizeHandle(
                                 modifier = Modifier.fillMaxHeight().width(10.dp),
                                 onDrag = { deltaPx ->
-                                    val approxWidthPx = 2400f
-                                    splitFraction = (splitFraction + deltaPx / approxWidthPx)
+                                    splitFraction = (splitFraction + deltaPx / 2400f)
                                         .coerceIn(0.35f, 0.75f)
                                 },
                             )
@@ -212,7 +206,6 @@ fun AppNav(container: AppContainer) {
 @Composable
 private fun RailButton(
     icon: String,
-    label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -232,6 +225,7 @@ private fun RailButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SidebarPane(
     title: String,
@@ -250,11 +244,7 @@ private fun SidebarPane(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = onNewProject) { Text("+ New") }
             }
 
@@ -407,4 +397,4 @@ private fun NewProjectDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
-}
+} 
