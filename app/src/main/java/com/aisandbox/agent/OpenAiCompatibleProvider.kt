@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import kotlinx.serialization.json.intOrNull
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -52,20 +51,29 @@ class OpenAiCompatibleProvider : AgentProvider {
                         if (cont.isActive) cont.resume(Unit)
                         return
                     }
-                    try { handleChunk(data, toolAccum, onEvent) }
-                    catch (t: Throwable) { onEvent(ProviderEvent.Failed("chunk parse: ${t.message}")) }
+                    try {
+                        handleChunk(data, toolAccum, onEvent)
+                    } catch (t: Throwable) {
+                        onEvent(ProviderEvent.Failed("chunk parse: ${t.message}"))
+                    }
                 }
+
                 override fun onClosed(eventSource: EventSource) {
                     val calls = toolAccum.values.map { it.toToolCall() }
                     if (calls.isNotEmpty()) onEvent(ProviderEvent.ToolCallsComplete(calls))
                     if (cont.isActive) cont.resume(Unit)
                 }
+
                 override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                    val detail = try {
+                        response?.body?.string()?.take(400)
+                    } catch (_: Throwable) { null }
                     val msg = buildString {
                         append(t?.message ?: "network failure")
                         response?.let { append(" (HTTP ${it.code})") }
+                        if (!detail.isNullOrBlank()) append(" — $detail")
                     }
-                    onEvent(ProviderEvent.Failed(msg))
+                    try { onEvent(ProviderEvent.Failed(msg)) } catch (_: Throwable) {}
                     if (cont.isActive) cont.resumeWithException(IllegalStateException(msg))
                 }
             }
@@ -74,7 +82,11 @@ class OpenAiCompatibleProvider : AgentProvider {
         }
     }
 
-    private fun buildChatBody(model: String, messages: List<ChatMessage>, tools: List<ToolSchema>): String {
+    private fun buildChatBody(
+        model: String,
+        messages: List<ChatMessage>,
+        tools: List<ToolSchema>,
+    ): String {
         val root = buildJsonObject {
             put("model", model)
             put("stream", true)
@@ -114,12 +126,17 @@ class OpenAiCompatibleProvider : AgentProvider {
                         })
                     }
                 })
+                put("tool_choice", "auto")
             }
         }
         return root.toString()
     }
 
-    private fun handleChunk(data: String, toolAccum: MutableMap<Int, MutableToolCall>, onEvent: (ProviderEvent) -> Unit) {
+    private fun handleChunk(
+        data: String,
+        toolAccum: MutableMap<Int, MutableToolCall>,
+        onEvent: (ProviderEvent) -> Unit,
+    ) {
         val root = json.parseToJsonElement(data).jsonObject
         val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: return
         val delta = choice["delta"]?.jsonObject ?: return
