@@ -28,11 +28,21 @@ class AppContainer(private val app: Application) {
 
     val toolRegistry: ToolRegistry by lazy {
         ToolRegistry().apply {
-            register(ListFilesTool()); register(ReadFileTool()); register(WriteFileTool())
-            register(EditFileTool()); register(CreateDirectoryTool()); register(DeleteFileTool())
-            register(FinishTaskTool()); register(SpawnWorkerTool()); register(RememberTool())
-            register(RunPreviewTool()); register(StopPreviewTool())
-            register(RefreshPreviewTool()); register(GetConsoleLogsTool())
+            register(ListFilesTool())
+            register(ReadFileTool())
+            register(WriteFileTool())
+            register(EditFileTool())
+            register(CreateDirectoryTool())
+            register(DeleteFileTool())
+            register(SearchFilesTool())
+            register(UnzipTool())
+            register(FinishTaskTool())
+            register(SpawnWorkerTool())
+            register(RememberTool())
+            register(RunPreviewTool())
+            register(StopPreviewTool())
+            register(RefreshPreviewTool())
+            register(GetConsoleLogsTool())
         }
     }
 
