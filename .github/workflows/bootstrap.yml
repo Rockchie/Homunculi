@@ -15,12 +15,13 @@ jobs:
 
       - name: Bootstrap source files
         run: |
-          if [ ! -f app/src/main/java/com/aisandbox/AppNav.kt ]; then
+          if [ ! -f app/src/main/java/com/aisandbox/ui/AppNav.kt ]; then
             bash bootstrap-1.sh
             bash bootstrap-2.sh
             bash bootstrap-3.sh
             bash bootstrap-4.sh
             bash bootstrap-5.sh
+            bash bootstrap-6.sh
           else
             echo "Already bootstrapped, skipping."
           fi
