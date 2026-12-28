@@ -18,8 +18,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -56,17 +56,27 @@ class AgentOrchestrator(
         text: String,
         onEvent: suspend (OrchestratorEvent) -> Unit = {},
     ) {
-        db.messageDao().insert(MessageEntity(
-            id = UUID.randomUUID().toString(), threadId = threadId,
-            role = "user", content = text, toolCallId = null, toolCallsJson = null,
-            parentMessageId = null, taskId = null,
-            seq = db.messageDao().nextSeq(threadId),
-            createdAt = System.currentTimeMillis(),
-        ))
+        db.messageDao().insert(
+            MessageEntity(
+                id = UUID.randomUUID().toString(),
+                threadId = threadId,
+                role = "user",
+                content = text,
+                toolCallId = null,
+                toolCallsJson = null,
+                parentMessageId = null,
+                taskId = null,
+                seq = db.messageDao().nextSeq(threadId),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
         run(threadId, onEvent)
     }
 
-    suspend fun run(threadId: String, onEvent: suspend (OrchestratorEvent) -> Unit = {}) = coroutineScope {
+    suspend fun run(
+        threadId: String,
+        onEvent: suspend (OrchestratorEvent) -> Unit = {},
+    ) = coroutineScope {
         val thread = db.threadDao().getById(threadId) ?: error("Thread not found: $threadId")
         val project = db.projectDao().getById(thread.projectId) ?: error("Project not found")
         val agent = db.agentDao().getDefault() ?: error("No default agent configured")
@@ -75,8 +85,10 @@ class AgentOrchestrator(
         val adapter = providerFactory.create(provider.providerType)
 
         val providerConfig = ProviderConfig(
-            id = provider.id, displayName = provider.displayName,
-            baseUrl = provider.baseUrl, apiKey = apiKey,
+            id = provider.id,
+            displayName = provider.displayName,
+            baseUrl = provider.baseUrl,
+            apiKey = apiKey,
             defaultModel = provider.defaultModel,
             extraHeaders = parseHeaders(provider.extraHeadersJson),
         )
@@ -99,28 +111,24 @@ class AgentOrchestrator(
 
                 val messages = buildMessageList(threadId, project, agent, grantedCapabilities)
                 val toolSchemas = tools.schemasFor(grantedCapabilities)
-               val textBuffer = StringBuilder()
-val toolCalls = mutableListOf<ToolCall>()
-var streamFailure: String? = null
+                val textBuffer = StringBuilder()
+                val toolCalls = mutableListOf<ToolCall>()
+                var streamFailure: String? = null
 
-try {
-    adapter.streamChat(providerConfig, agent.model, messages, toolSchemas) { event ->
-        when (event) {
-            is ProviderEvent.TextDelta -> textBuffer.append(event.delta)
-            is ProviderEvent.ToolCallsComplete -> toolCalls.addAll(event.calls)
-            is ProviderEvent.Completed -> Unit
-            is ProviderEvent.Failed -> streamFailure = event.error
-            is ProviderEvent.ToolCallDelta -> Unit
-        }
-    }
-    streamFailure?.let { throw RuntimeException(it) }
-} catch (c: CancellationException) { throw c }
-  catch (t: Throwable) {
-    onEvent(OrchestratorEvent.Error(t.message ?: "provider failure"))
-    throw t
-}
-                } catch (c: CancellationException) { throw c }
-                  catch (t: Throwable) {
+                try {
+                    adapter.streamChat(providerConfig, agent.model, messages, toolSchemas) { event ->
+                        when (event) {
+                            is ProviderEvent.TextDelta -> textBuffer.append(event.delta)
+                            is ProviderEvent.ToolCallsComplete -> toolCalls.addAll(event.calls)
+                            is ProviderEvent.Completed -> Unit
+                            is ProviderEvent.Failed -> streamFailure = event.error
+                            is ProviderEvent.ToolCallDelta -> Unit
+                        }
+                    }
+                    streamFailure?.let { throw RuntimeException(it) }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
                     onEvent(OrchestratorEvent.Error(t.message ?: "provider failure"))
                     throw t
                 }
@@ -128,28 +136,45 @@ try {
                 if (textBuffer.isNotEmpty()) onEvent(OrchestratorEvent.TextDelta(textBuffer.toString()))
 
                 val assistantId = UUID.randomUUID().toString()
-                db.messageDao().insert(MessageEntity(
-                    id = assistantId, threadId = threadId, role = "assistant",
-                    content = textBuffer.toString().takeIf { it.isNotBlank() },
-                    toolCallId = null,
-                    toolCallsJson = if (toolCalls.isNotEmpty()) json.encodeToString(toolCalls) else null,
-                    parentMessageId = null, taskId = taskId,
-                    seq = db.messageDao().nextSeq(threadId),
-                    createdAt = System.currentTimeMillis(),
-                ))
+                db.messageDao().insert(
+                    MessageEntity(
+                        id = assistantId,
+                        threadId = threadId,
+                        role = "assistant",
+                        content = textBuffer.toString().takeIf { it.isNotBlank() },
+                        toolCallId = null,
+                        toolCallsJson = if (toolCalls.isNotEmpty()) json.encodeToString(toolCalls) else null,
+                        parentMessageId = null,
+                        taskId = taskId,
+                        seq = db.messageDao().nextSeq(threadId),
+                        createdAt = System.currentTimeMillis(),
+                    )
+                )
 
-                if (toolCalls.isEmpty()) { finished = true; continue }
+                if (toolCalls.isEmpty()) {
+                    finished = true
+                    continue
+                }
 
                 for (tc in toolCalls) {
                     currentCoroutineContext().ensureActive()
-                    val result = executeTool(tc, threadId, project, agent, taskId, grantedCapabilities, folderUri, onEvent)
-                    db.messageDao().insert(MessageEntity(
-                        id = UUID.randomUUID().toString(), threadId = threadId, role = "tool",
-                        content = result.asText(), toolCallId = tc.id, toolCallsJson = null,
-                        parentMessageId = assistantId, taskId = taskId,
-                        seq = db.messageDao().nextSeq(threadId),
-                        createdAt = System.currentTimeMillis(),
-                    ))
+                    val result = executeTool(
+                        tc, threadId, project, agent, taskId, grantedCapabilities, folderUri, onEvent
+                    )
+                    db.messageDao().insert(
+                        MessageEntity(
+                            id = UUID.randomUUID().toString(),
+                            threadId = threadId,
+                            role = "tool",
+                            content = result.asText(),
+                            toolCallId = tc.id,
+                            toolCallsJson = null,
+                            parentMessageId = assistantId,
+                            taskId = taskId,
+                            seq = db.messageDao().nextSeq(threadId),
+                            createdAt = System.currentTimeMillis(),
+                        )
+                    )
                     if (tc.name == "core.finish_task" && result.isSuccess) {
                         db.threadDao().updateReport(threadId, result.asText())
                         finished = true
@@ -173,28 +198,48 @@ try {
     }
 
     private suspend fun executeTool(
-        tc: ToolCall, threadId: String, project: ProjectEntity, agent: AgentEntity,
-        taskId: String, grantedCapabilities: Set<String>, folderUri: Uri?,
+        tc: ToolCall,
+        threadId: String,
+        project: ProjectEntity,
+        agent: AgentEntity,
+        taskId: String,
+        grantedCapabilities: Set<String>,
+        folderUri: Uri?,
         onEvent: suspend (OrchestratorEvent) -> Unit,
     ): ToolResult {
         onEvent(OrchestratorEvent.ToolCallStarted(tc.name, tc.argumentsJson))
         val tool = tools.byId(tc.name) ?: return ToolResult.Error("unknown tool: ${tc.name}")
-        if (tool.capability != Capability.NONE && tool.capability !in grantedCapabilities)
+        if (tool.capability != Capability.NONE && tool.capability !in grantedCapabilities) {
             return ToolResult.Error("capability '${tool.capability}' not granted to agent '${agent.name}'")
+        }
 
-        val args: JsonObject = try { json.parseToJsonElement(tc.argumentsJson).jsonObject }
-        catch (t: Throwable) { return ToolResult.Error("invalid args JSON: ${t.message}") }
+        val args: JsonObject = try {
+            json.parseToJsonElement(tc.argumentsJson).jsonObject
+        } catch (t: Throwable) {
+            return ToolResult.Error("invalid args JSON: ${t.message}")
+        }
 
         val ctx = ToolContext(
-            taskId = taskId, threadId = threadId, projectId = project.id, agentId = agent.id,
-            folderUri = folderUri, grantedCapabilities = grantedCapabilities,
-            safBroker = safBroker, db = db, memory = memoryRepo, previewManager = previewManager,
+            taskId = taskId,
+            threadId = threadId,
+            projectId = project.id,
+            agentId = agent.id,
+            folderUri = folderUri,
+            grantedCapabilities = grantedCapabilities,
+            safBroker = safBroker,
+            db = db,
+            memory = memoryRepo,
+            previewManager = previewManager,
         )
 
         val start = System.currentTimeMillis()
-        val result = try { tool.execute(args, ctx) }
-        catch (c: CancellationException) { throw c }
-        catch (t: Throwable) { ToolResult.Error("tool threw: ${t.message ?: t::class.simpleName}") }
+        val result = try {
+            tool.execute(args, ctx)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            ToolResult.Error("tool threw: ${t.message ?: t::class.simpleName}")
+        }
         val duration = System.currentTimeMillis() - start
 
         usageRepo.log(
@@ -206,7 +251,9 @@ try {
     }
 
     private suspend fun buildMessageList(
-        threadId: String, project: ProjectEntity, agent: AgentEntity,
+        threadId: String,
+        project: ProjectEntity,
+        agent: AgentEntity,
         grantedCapabilities: Set<String>,
     ): List<ChatMessage> {
         val history = db.messageDao().getByThread(threadId)
@@ -219,6 +266,8 @@ try {
             appendLine("You have tools that operate inside the user's granted project folder.")
             appendLine("Prefer using tools over describing what you would do.")
             appendLine("When the task is complete, call core.finish_task with a concise report.")
+            appendLine("For Three.js projects, use https://unpkg.com/three@0.160.0/build/three.module.js (no npm).")
+            appendLine("After writing a web app or game, call core.run_preview so the user can see it.")
             appendLine()
             if (project.instructions.isNotBlank()) {
                 appendLine("# Project instructions")
@@ -253,13 +302,18 @@ try {
                 "tool" -> ChatMessage.Role.TOOL
                 else -> ChatMessage.Role.USER
             }
+            val parsedCalls = m.toolCallsJson?.let {
+                try {
+                    json.decodeFromString<List<ToolCall>>(it)
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+            } ?: emptyList()
             messages += ChatMessage(
                 role = role,
                 content = m.content,
                 toolCallId = m.toolCallId,
-                toolCalls = m.toolCallsJson?.let {
-                    try { json.decodeFromString<List<ToolCall>>(it) } catch (_: Throwable) { emptyList() }
-                } ?: emptyList(),
+                toolCalls = parsedCalls,
             )
         }
         return messages
@@ -271,10 +325,16 @@ try {
 
     private fun parseCapabilities(s: String): Set<String> = try {
         json.decodeFromString<List<String>>(s).toSet()
-    } catch (_: Throwable) { emptySet() }
+    } catch (_: Throwable) {
+        emptySet()
+    }
 
     private fun parseHeaders(s: String?): Map<String, String> {
         if (s.isNullOrBlank()) return emptyMap()
-        return try { json.decodeFromString<Map<String, String>>(s) } catch (_: Throwable) { emptyMap() }
+        return try {
+            json.decodeFromString<Map<String, String>>(s)
+        } catch (_: Throwable) {
+            emptyMap()
+        }
     }
 }
