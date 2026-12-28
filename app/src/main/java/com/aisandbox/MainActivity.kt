@@ -3,6 +3,7 @@ package com.aisandbox
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -30,44 +31,4 @@ fun HomunculiTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composa
             onPrimaryContainer = Color(0xFFE0E0FF),
             secondary = Accent,
             secondaryContainer = Color(0xFF2B2B36),
-            onSecondaryContainer = Color(0xFFECECF5),
-            background = DarkBg,
-            onBackground = Color(0xFFECECF5),
-            surface = DarkSurface,
-            onSurface = Color(0xFFECECF5),
-            surfaceVariant = DarkSurfaceVariant,
-            onSurfaceVariant = Color(0xFFA8AAB2),
-            outlineVariant = Color(0xFF3A3C43),
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF5B5BD6),
-            onPrimary = Color.White,
-            primaryContainer = Color(0xFFE7E7FF),
-            onPrimaryContainer = Color(0xFF1E1B4B),
-            secondary = Color(0xFF6B6BE0),
-            secondaryContainer = Color(0xFFEDEDF5),
-            onSecondaryContainer = Color(0xFF1F1F28),
-            background = Color(0xFFFAFAFB),
-            onBackground = Color(0xFF1B1B20),
-            surface = Color.White,
-            onSurface = Color(0xFF1B1B20),
-            surfaceVariant = Color(0xFFF0F0F3),
-            onSurfaceVariant = Color(0xFF63646C),
-            outlineVariant = Color(0xFFD6D7DD),
-        )
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val container = (application as AiSandboxApp).container
-        setContent {
-            HomunculiTheme {
-                Surface(Modifier.fillMaxSize()) { AppNav(container) }
-            }
-        }
-    }
-}
+            onSecondaryContainer = Color(0
