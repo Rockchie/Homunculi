@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,17 +86,18 @@ fun WorkspaceScreen(
 
         WorkspacePaneMode.PREVIEW_AND_FILES -> {
             var openFile by remember(projectId) { mutableStateOf<String?>(null) }
+            val currentFile = openFile
 
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (openFile != null) {
+                    if (currentFile != null) {
                         IconButton(onClick = { openFile = null }) { Text("←") }
                     }
                     Text(
-                        openFile ?: "Files",
+                        currentFile ?: "Files",
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -109,7 +109,7 @@ fun WorkspaceScreen(
                 }
                 HorizontalDivider()
 
-                if (openFile == null) {
+                if (currentFile == null) {
                     FilesListPane(
                         vm = vm,
                         folderUri = folderUri,
@@ -136,7 +136,7 @@ fun WorkspaceScreen(
                             FileEditorPane(
                                 vm = vm,
                                 folderUri = folderUri,
-                                path = openFile,
+                                path = currentFile,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
