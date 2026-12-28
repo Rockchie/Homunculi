@@ -337,13 +337,25 @@ private fun FileEditorPane(
     var original by remember(path, folderUri) { mutableStateOf("") }
     var loading by remember(path, folderUri) { mutableStateOf(true) }
     var saving by remember(path, folderUri) { mutableStateOf(false) }
+    var loadError by remember(path, folderUri) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(path, folderUri) {
         loading = true
+        loadError = null
         val uri = folderUri
-        val text = if (uri != null) vm.readFile(Uri.parse(uri), path) ?: "" else ""
-        content = text
-        original = text
+        val text = if (uri != null) vm.readFile(Uri.parse(uri), path) else null
+        if (text == null) {
+            content = ""
+            original = ""
+            loadError = "File not found, binary, or too large to edit"
+        } else if (text.length > 200_000) {
+            content = ""
+            original = ""
+            loadError = "File too large to edit (${text.length} chars)"
+        } else {
+            content = text
+            original = text
+        }
         loading = false
     }
 
@@ -359,7 +371,7 @@ private fun FileEditorPane(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (folderUri != null && content != original && !saving) {
+            if (folderUri != null && loadError == null && content != original && !saving) {
                 Button(onClick = {
                     scope.launch {
                         saving = true
@@ -371,17 +383,30 @@ private fun FileEditorPane(
             }
         }
         HorizontalDivider()
-        if (loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+        when {
+            loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
             }
-        } else {
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                modifier = Modifier.fillMaxSize().padding(8.dp),
-                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
-            )
+            loadError != null -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        loadError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
+            }
+            else -> {
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                )
+            }
         }
     }
 }
