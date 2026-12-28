@@ -6,7 +6,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -24,8 +26,12 @@ fun ProjectListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Homunculi") },
-                actions = { IconButton(onClick = onOpenSettings) { Text("Settings") } },
+                title = { Text("Homunculi", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                actions = {
+                    TextButton(onClick = onOpenSettings) {
+                        Text("Settings", maxLines = 1, softWrap = false)
+                    }
+                },
             )
         },
         floatingActionButton = {
@@ -36,17 +42,43 @@ fun ProjectListScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(projects, key = { it.id }) { p ->
-                Card(modifier = Modifier.fillMaxWidth().clickable { onOpenProject(p.id) }) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(p.name, style = MaterialTheme.typography.titleMedium)
-                        if (p.folderUri == null) {
-                            Text("No folder granted", style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (projects.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("No projects yet", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Open Settings to add an API provider, then tap New project.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(projects, key = { it.id }) { p ->
+                        Card(modifier = Modifier.fillMaxWidth().clickable { onOpenProject(p.id) }) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    p.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    if (p.folderUri == null) "No folder granted" else "Folder granted",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (p.folderUri == null) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -60,7 +92,10 @@ fun ProjectListScreen(
             title = { Text("New project") },
             text = {
                 Column {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") })
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Name") }, singleLine = true,
+                    )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = instructions, onValueChange = { instructions = it },
