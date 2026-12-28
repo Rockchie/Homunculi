@@ -35,15 +35,23 @@ class ListFilesTool : Tool {
 class ReadFileTool : Tool {
     override val id = "core.read_file"
     override val version = "1.0"
-    override val description = "Read a UTF-8 text file inside the project folder."
+    override val description = "Read a UTF-8 text file inside the project folder (max 4 MB, text only)."
     override val capability = Capability.FILES_READ
     override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
         val path = args.reqStr("path")
-        val bytes = ctx.safBroker.readFile(uri, path) ?: return ToolResult.Error("File not found: $path")
-        return ToolResult.Success(String(bytes, Charsets.UTF_8))
+        val bytes = ctx.safBroker.readFile(uri, path)
+            ?: return ToolResult.Error("File not found, binary, or too large (limit 4 MB): $path")
+        if (bytes.contains(0.toByte())) {
+            return ToolResult.Error("Refusing to read binary file: $path")
+        }
+        var text = String(bytes, Charsets.UTF_8)
+        if (text.length > 100_000) {
+            text = text.take(100_000) + "\n... [truncated]"
+        }
+        return ToolResult.Success(text)
     }
 }
 
@@ -76,7 +84,10 @@ class EditFileTool : Tool {
         val path = args.reqStr("path")
         val old = args.reqStr("old")
         val new = args.reqStr("new")
-        val current = String(ctx.safBroker.readFile(uri, path) ?: return ToolResult.Error("File not found: $path"), Charsets.UTF_8)
+        val current = String(
+            ctx.safBroker.readFile(uri, path) ?: return ToolResult.Error("File not found or too large: $path"),
+            Charsets.UTF_8
+        )
         val occurrences = Regex(Regex.escape(old)).findAll(current).count()
         return when (occurrences) {
             0 -> ToolResult.Error("old string not found in $path")
