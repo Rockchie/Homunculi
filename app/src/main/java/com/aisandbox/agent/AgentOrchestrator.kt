@@ -133,10 +133,6 @@ class AgentOrchestrator(
                     throw t
                 }
 
-                if (textBuffer.isNotEmpty()) onEvent(OrchestratorEvent.TextDelta(textBuffer.toString()))
-
-                // Ensure every tool_call_id is unique before saving the assistant message,
-                // so it matches the tool results we're about to write.
                 val seen = mutableSetOf<String>()
                 val normalizedCalls = toolCalls.map { tc ->
                     val id = if (tc.id.isBlank() || !seen.add(tc.id)) {
@@ -169,7 +165,6 @@ class AgentOrchestrator(
                     continue
                 }
 
-                // Execute every tool call and record a result for each — no early break.
                 for (tc in normalizedCalls) {
                     currentCoroutineContext().ensureActive()
                     val result = executeTool(
@@ -279,7 +274,7 @@ class AgentOrchestrator(
             appendLine("You have tools that operate inside the user's granted project folder.")
             appendLine("Prefer using tools over describing what you would do.")
             appendLine("When the task is complete, call core.finish_task with a concise report.")
-            appendLine("For Three.js projects, use https://unpkg.com/three@0.160.0/build/three.module.js (no npm).")
+            appendLine("For Three.js projects, use the UMD build: <script src=\"https://unpkg.com/three@0.160.0/build/three.min.js\"></script> and use global THREE.* (no import statements, no npm).")
             appendLine("After writing a web app or game, call core.run_preview so the user can see it.")
             appendLine()
             if (project.instructions.isNotBlank()) {
@@ -350,4 +345,4 @@ class AgentOrchestrator(
             emptyMap()
         }
     }
-} 
+}
