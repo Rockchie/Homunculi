@@ -133,6 +133,7 @@ class AgentOrchestrator(
                     throw t
                 }
 
+                val text = textBuffer.toString()
                 val seen = mutableSetOf<String>()
                 val normalizedCalls = toolCalls.map { tc ->
                     val id = if (tc.id.isBlank() || !seen.add(tc.id)) {
@@ -143,22 +144,26 @@ class AgentOrchestrator(
                     tc.copy(id = id)
                 }
 
-                val assistantId = UUID.randomUUID().toString()
-                db.messageDao().insert(
-                    MessageEntity(
-                        id = assistantId,
-                        threadId = threadId,
-                        role = "assistant",
-                        content = textBuffer.toString().takeIf { it.isNotBlank() },
-                        toolCallId = null,
-                        toolCallsJson = if (normalizedCalls.isNotEmpty())
-                            json.encodeToString(normalizedCalls) else null,
-                        parentMessageId = null,
-                        taskId = taskId,
-                        seq = db.messageDao().nextSeq(threadId),
-                        createdAt = System.currentTimeMillis(),
+                // Only save an assistant message if it has text OR tool calls.
+                val assistantId = if (text.isNotBlank() || normalizedCalls.isNotEmpty()) {
+                    val id = UUID.randomUUID().toString()
+                    db.messageDao().insert(
+                        MessageEntity(
+                            id = id,
+                            threadId = threadId,
+                            role = "assistant",
+                            content = text.takeIf { it.isNotBlank() },
+                            toolCallId = null,
+                            toolCallsJson = if (normalizedCalls.isNotEmpty())
+                                json.encodeToString(normalizedCalls) else null,
+                            parentMessageId = null,
+                            taskId = taskId,
+                            seq = db.messageDao().nextSeq(threadId),
+                            createdAt = System.currentTimeMillis(),
+                        )
                     )
-                )
+                    id
+                } else null
 
                 if (normalizedCalls.isEmpty()) {
                     finished = true
@@ -276,6 +281,7 @@ class AgentOrchestrator(
             appendLine("When the task is complete, call core.finish_task with a concise report.")
             appendLine("For Three.js projects, use the UMD build: <script src=\"https://unpkg.com/three@0.160.0/build/three.min.js\"></script> and use global THREE.* (no import statements, no npm).")
             appendLine("After writing a web app or game, call core.run_preview so the user can see it.")
+            appendLine("Keep the final user-facing reply to 1–3 sentences. Do not narrate intermediate steps.")
             appendLine()
             if (project.instructions.isNotBlank()) {
                 appendLine("# Project instructions")
