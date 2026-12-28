@@ -186,8 +186,10 @@ private fun MessageBubble(msg: MessageEntity) {
                     )
                     Spacer(Modifier.height(4.dp))
                 }
-                val raw = msg.content?.takeIf { it.isNotBlank() } ?: "(no output)"
-                val text = if (isTool && raw.length > 1200) raw.take(1200) + "\n… (truncated)" else raw
+                val raw = msg.content?.takeIf { it.isNotBlank() }
+                    ?: if (isTool) "(no output)" else ""
+                val maxLen = if (isTool) 2000 else 6000
+                val text = if (raw.length > maxLen) raw.take(maxLen) + "\n… (truncated)" else raw
                 Text(
                     text,
                     style = if (isTool) {
