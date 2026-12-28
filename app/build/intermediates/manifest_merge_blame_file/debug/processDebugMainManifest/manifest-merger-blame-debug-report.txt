@@ -36,8 +36,8 @@
 24        android:extractNativeLibs="false"
 25        android:icon="@drawable/ic_launcher"
 25-->/home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:8:9-45
-26        android:label="AI Sandbox"
-26-->/home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:7:9-35
+26        android:label="Homunculi"
+26-->/home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:7:9-34
 27        android:networkSecurityConfig="@xml/network_security_config"
 27-->/home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:9:9-69
 28        android:supportsRtl="true"

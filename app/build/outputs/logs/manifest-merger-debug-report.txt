@@ -104,7 +104,7 @@ MERGED from [androidx.startup:startup-runtime:1.1.1] /home/runner/.gradle/caches
 	android:supportsRtl
 		ADDED from /home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:10:9-35
 	android:label
-		ADDED from /home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:7:9-35
+		ADDED from /home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:7:9-34
 	android:icon
 		ADDED from /home/runner/work/Homunculi/Homunculi/app/src/main/AndroidManifest.xml:8:9-45
 	android:theme
