@@ -26,39 +26,25 @@ jobs:
             echo "Already bootstrapped, skipping."
           fi
 
-      - name: Restore or create debug keystore
-        id: keystore
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: homunculi-debug-keystore-fixed
-
-      - name: Create debug keystore if missing
-        if: steps.keystore.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/.android
-          keytool -genkeypair -v \
-            -keystore ~/.android/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Save debug keystore
-        if: steps.keystore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: homunculi-debug-keystore-fixed
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Ensure permanent debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -79,10 +65,10 @@ jobs:
           name: homunculi-debug-apk
           path: dist/*.apk
 
-      - name: Commit generated files
+      - name: Commit generated files and keystore
         run: |
           git config user.email "bootstrap@homunculi.local"
           git config user.name "Bootstrap Bot"
           git add -A
-          git diff --cached --quiet || git commit -m "Bootstrap source files [skip ci]"
+          git diff --cached --quiet || git commit -m "Bootstrap source files and permanent debug keystore [skip ci]"
           git push
