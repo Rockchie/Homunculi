@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 class SafBroker(private val context: Context) {
     private val prefs = context.getSharedPreferences("saf_grants", Context.MODE_PRIVATE)
@@ -32,12 +33,30 @@ class SafBroker(private val context: Context) {
             dir.listFiles().map { it.name + if (it.isDirectory) "/" else "" }
         }
 
-    suspend fun readFile(treeUri: Uri, relativePath: String): ByteArray? =
-        withContext(Dispatchers.IO) {
-            val file = resolve(treeUri, relativePath) ?: return@withContext null
-            if (!file.isFile) return@withContext null
-            context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
+    suspend fun readFile(
+        treeUri: Uri,
+        relativePath: String,
+        maxBytes: Int = 4 * 1024 * 1024,
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val file = resolve(treeUri, relativePath) ?: return@withContext null
+        if (!file.isFile) return@withContext null
+        val declared = file.length()
+        if (declared > maxBytes) return@withContext null
+        val input = context.contentResolver.openInputStream(file.uri) ?: return@withContext null
+        input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return@withContext null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
         }
+    }
 
     suspend fun writeFile(treeUri: Uri, relativePath: String, bytes: ByteArray): Boolean =
         withContext(Dispatchers.IO) {
