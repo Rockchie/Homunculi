@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap source files
+        run: |
+          if [ ! -f app/src/main/java/com/aisandbox/AppNav.kt ]; then
+            bash bootstrap-1.sh
+            bash bootstrap-2.sh
+            bash bootstrap-3.sh
+            bash bootstrap-4.sh
+          else
+            echo "Already bootstrapped, skipping."
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: homunculi-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Commit generated files
+        run: |
+          git config user.email "bootstrap@homunculi.local"
+          git config user.name "Bootstrap Bot"
+          git add -A
+          git diff --cached --quiet || git commit -m "Bootstrap source files [skip ci]"
+          git push
