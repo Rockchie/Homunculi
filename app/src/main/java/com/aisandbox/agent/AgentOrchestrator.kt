@@ -51,6 +51,9 @@ class AgentOrchestrator(
     private val _runStates = MutableStateFlow<Map<String, RunState>>(emptyMap())
     val runStates: StateFlow<Map<String, RunState>> = _runStates
 
+    private fun truncate(s: String, max: Int): String =
+        if (s.length <= max) s else s.take(max) + "\n... [truncated]"
+
     suspend fun submitUserMessage(
         threadId: String,
         text: String,
@@ -61,7 +64,7 @@ class AgentOrchestrator(
                 id = UUID.randomUUID().toString(),
                 threadId = threadId,
                 role = "user",
-                content = text,
+                content = truncate(text, 100_000),
                 toolCallId = null,
                 toolCallsJson = null,
                 parentMessageId = null,
@@ -144,14 +147,15 @@ class AgentOrchestrator(
                     tc.copy(id = id)
                 }
 
-                val assistantId = if (text.isNotBlank() || normalizedCalls.isNotEmpty()) {
+                val assistantContent = text.takeIf { it.isNotBlank() }?.let { truncate(it, 100_000) }
+                val assistantId = if (assistantContent != null || normalizedCalls.isNotEmpty()) {
                     val id = UUID.randomUUID().toString()
                     db.messageDao().insert(
                         MessageEntity(
                             id = id,
                             threadId = threadId,
                             role = "assistant",
-                            content = text.takeIf { it.isNotBlank() },
+                            content = assistantContent,
                             toolCallId = null,
                             toolCallsJson = if (normalizedCalls.isNotEmpty())
                                 json.encodeToString(normalizedCalls) else null,
@@ -179,7 +183,7 @@ class AgentOrchestrator(
                             id = UUID.randomUUID().toString(),
                             threadId = threadId,
                             role = "tool",
-                            content = result.asText(),
+                            content = truncate(result.asText(), 20_000),
                             toolCallId = tc.id,
                             toolCallsJson = null,
                             parentMessageId = assistantId,
@@ -189,7 +193,7 @@ class AgentOrchestrator(
                         )
                     )
                     if (tc.name == "core.finish_task" && result.isSuccess) {
-                        db.threadDao().updateReport(threadId, result.asText())
+                        db.threadDao().updateReport(threadId, truncate(result.asText(), 20_000))
                         finished = true
                     }
                 }
@@ -255,7 +259,8 @@ class AgentOrchestrator(
         val duration = System.currentTimeMillis() - start
 
         usageRepo.log(
-            taskId, threadId, project.id, agent.id, tc.name, tc.argumentsJson,
+            taskId, threadId, project.id, agent.id, tc.name,
+            truncate(tc.argumentsJson, 4_000),
             duration, result.isSuccess, (result as? ToolResult.Error)?.message,
         )
         onEvent(OrchestratorEvent.ToolCallFinished(tc.name, result.isSuccess, duration))
@@ -326,9 +331,12 @@ class AgentOrchestrator(
                     emptyList()
                 }
             } ?: emptyList()
+            val content = m.content?.let { c ->
+                if (m.role == "tool") truncate(c, 20_000) else truncate(c, 100_000)
+            }
             messages += ChatMessage(
                 role = role,
-                content = m.content,
+                content = content,
                 toolCallId = m.toolCallId,
                 toolCalls = parsedCalls,
             )
