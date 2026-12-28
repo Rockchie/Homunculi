@@ -40,7 +40,7 @@ fun WorkspaceScreen(
 
     val project by vm.project.collectAsState()
     val previewSession by vm.previewSession.collectAsState()
-    val error by vm.error.collectAsState()
+    val consoleLogs by vm.consoleLogs.collectAsState()
 
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -52,7 +52,7 @@ fun WorkspaceScreen(
         topBar = {
             TopAppBar(
                 title = { Text(project?.name ?: "Workspace") },
-                navigationIcon = { IconButton(onClick = onBack) { Text("back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Text("←") } },
                 actions = {
                     if (folderUri == null) {
                         TextButton(onClick = { folderPicker.launch(null) }) { Text("Grant folder") }
@@ -64,20 +64,25 @@ fun WorkspaceScreen(
         Box(Modifier.fillMaxSize().padding(padding)) {
             AdaptiveShell(
                 chatPane = { ChatPane(vm) },
-                filesPane = { FilesPane(vm) },
+                filesPane = {
+                    FilesPane(
+                        vm = vm,
+                        onGrantFolder = { folderPicker.launch(null) },
+                    )
+                },
                 previewPane = {
-                    PreviewPane(session = previewSession, onConsoleLog = vm::handleConsoleLog)
+                    PreviewPane(
+                        session = previewSession,
+                        hasFolder = folderUri != null,
+                        consoleLogs = consoleLogs,
+                        onConsoleLog = vm::handleConsoleLog,
+                        onStart = vm::startPreview,
+                        onRefresh = vm::refreshPreview,
+                        onStop = vm::stopPreview,
+                        onClearLogs = vm::clearConsoleLogs,
+                    )
                 },
             )
         }
-    }
-
-    error?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { vm.clearError() },
-            title = { Text("Error") },
-            text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { vm.clearError() }) { Text("OK") } },
-        )
     }
 }
