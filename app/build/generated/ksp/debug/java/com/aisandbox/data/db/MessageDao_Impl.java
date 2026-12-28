@@ -7,6 +7,7 @@ import androidx.room.CoroutinesRoom;
 import androidx.room.EntityInsertionAdapter;
 import androidx.room.RoomDatabase;
 import androidx.room.RoomSQLiteQuery;
+import androidx.room.SharedSQLiteStatement;
 import androidx.room.util.CursorUtil;
 import androidx.room.util.DBUtil;
 import androidx.sqlite.db.SupportSQLiteStatement;
@@ -32,6 +33,12 @@ public final class MessageDao_Impl implements MessageDao {
   private final RoomDatabase __db;
 
   private final EntityInsertionAdapter<MessageEntity> __insertionAdapterOfMessageEntity;
+
+  private final SharedSQLiteStatement __preparedStmtOfTruncateLargeContents;
+
+  private final SharedSQLiteStatement __preparedStmtOfClearHugeToolCalls;
+
+  private final SharedSQLiteStatement __preparedStmtOfDeleteOrphanToolMessages;
 
   public MessageDao_Impl(@NonNull final RoomDatabase __db) {
     this.__db = __db;
@@ -77,6 +84,30 @@ public final class MessageDao_Impl implements MessageDao {
         statement.bindLong(10, entity.getCreatedAt());
       }
     };
+    this.__preparedStmtOfTruncateLargeContents = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "UPDATE messages SET content = substr(content, 1, 20000) || ' ... [truncated]' WHERE content IS NOT NULL AND length(content) > 20000";
+        return _query;
+      }
+    };
+    this.__preparedStmtOfClearHugeToolCalls = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(toolCallsJson) > 100000";
+        return _query;
+      }
+    };
+    this.__preparedStmtOfDeleteOrphanToolMessages = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "DELETE FROM messages WHERE role = 'tool' AND parentMessageId IN (SELECT id FROM messages WHERE role = 'assistant' AND toolCallsJson IS NULL)";
+        return _query;
+      }
+    };
   }
 
   @Override
@@ -92,6 +123,75 @@ public final class MessageDao_Impl implements MessageDao {
           return Unit.INSTANCE;
         } finally {
           __db.endTransaction();
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object truncateLargeContents(final Continuation<? super Unit> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
+      @Override
+      @NonNull
+      public Unit call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfTruncateLargeContents.acquire();
+        try {
+          __db.beginTransaction();
+          try {
+            _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return Unit.INSTANCE;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfTruncateLargeContents.release(_stmt);
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object clearHugeToolCalls(final Continuation<? super Unit> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
+      @Override
+      @NonNull
+      public Unit call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfClearHugeToolCalls.acquire();
+        try {
+          __db.beginTransaction();
+          try {
+            _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return Unit.INSTANCE;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfClearHugeToolCalls.release(_stmt);
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object deleteOrphanToolMessages(final Continuation<? super Unit> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
+      @Override
+      @NonNull
+      public Unit call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfDeleteOrphanToolMessages.acquire();
+        try {
+          __db.beginTransaction();
+          try {
+            _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return Unit.INSTANCE;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfDeleteOrphanToolMessages.release(_stmt);
         }
       }
     }, $completion);
