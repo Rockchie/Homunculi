@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,6 +26,7 @@ import com.aisandbox.ui.shell.AdaptiveShell
 import kotlinx.coroutines.launch
 
 enum class WorkspacePaneMode { FULL, CHAT_ONLY, PREVIEW_AND_FILES }
+private enum class RightTab { PREVIEW, CODE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,11 +88,12 @@ fun WorkspaceScreen(
 
         WorkspacePaneMode.PREVIEW_AND_FILES -> {
             var openFile by remember(projectId) { mutableStateOf<String?>(null) }
+            var rightTab by remember(projectId) { mutableStateOf(RightTab.PREVIEW) }
             val currentFile = openFile
 
             Column(Modifier.fillMaxSize()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (currentFile != null) {
@@ -103,7 +106,24 @@ fun WorkspaceScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (folderUri == null) {
+                    if (currentFile != null) {
+                        TextButton(
+                            onClick = { rightTab = RightTab.PREVIEW },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = if (rightTab == RightTab.PREVIEW)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        ) { Text("Preview") }
+                        TextButton(
+                            onClick = { rightTab = RightTab.CODE },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = if (rightTab == RightTab.CODE)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        ) { Text("Code") }
+                    } else if (folderUri == null) {
                         TextButton(onClick = { folderPicker.launch(null) }) { Text("Grant folder") }
                     }
                 }
@@ -113,26 +133,31 @@ fun WorkspaceScreen(
                     FilesListPane(
                         vm = vm,
                         folderUri = folderUri,
-                        onFileOpen = { openFile = it },
+                        onFileOpen = {
+                            openFile = it
+                            rightTab = RightTab.PREVIEW
+                        },
                         onGrantFolder = { folderPicker.launch(null) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(0.55f).fillMaxWidth()) {
-                            PreviewPane(
-                                session = previewSession,
-                                hasFolder = folderUri != null,
-                                consoleLogs = consoleLogs,
-                                onConsoleLog = vm::handleConsoleLog,
-                                onStart = vm::startPreview,
-                                onRefresh = vm::refreshPreview,
-                                onStop = vm::stopPreview,
-                                onClearLogs = vm::clearConsoleLogs,
-                            )
+                    when (rightTab) {
+                        RightTab.PREVIEW -> {
+                            Box(Modifier.fillMaxSize().clipToBounds()) {
+                                PreviewPane(
+                                    session = previewSession,
+                                    hasFolder = folderUri != null,
+                                    consoleLogs = consoleLogs,
+                                    onConsoleLog = vm::handleConsoleLog,
+                                    onStart = vm::startPreview,
+                                    onRefresh = vm::refreshPreview,
+                                    onStop = vm::stopPreview,
+                                    onClearLogs = vm::clearConsoleLogs,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
-                        HorizontalDivider()
-                        Box(Modifier.weight(0.45f).fillMaxWidth()) {
+                        RightTab.CODE -> {
                             FileEditorPane(
                                 vm = vm,
                                 folderUri = folderUri,
