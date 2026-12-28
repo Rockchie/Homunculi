@@ -347,6 +347,7 @@ import com.aisandbox.tools.Tool
 import com.aisandbox.tools.ToolContext
 import com.aisandbox.tools.ToolResult
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private fun JsonObject.str(name: String): String? =
@@ -476,6 +477,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
@@ -551,6 +553,7 @@ import com.aisandbox.tools.Tool
 import com.aisandbox.tools.ToolContext
 import com.aisandbox.tools.ToolResult
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 class RunPreviewTool : Tool {
