@@ -23,6 +23,9 @@ class OpenAiCompatibleProvider : AgentProvider {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    private fun apiName(internalId: String) = internalId.replace('.', '_')
+    private fun internalName(apiName: String) = apiName.replace('_', '.')
+
     override suspend fun streamChat(
         config: ProviderConfig,
         model: String,
@@ -103,7 +106,7 @@ class OpenAiCompatibleProvider : AgentProvider {
                                         put("id", tc.id)
                                         put("type", "function")
                                         put("function", buildJsonObject {
-                                            put("name", tc.name)
+                                            put("name", apiName(tc.name))
                                             put("arguments", tc.argumentsJson)
                                         })
                                     })
@@ -119,7 +122,7 @@ class OpenAiCompatibleProvider : AgentProvider {
                         add(buildJsonObject {
                             put("type", "function")
                             put("function", buildJsonObject {
-                                put("name", t.name)
+                                put("name", apiName(t.name))
                                 put("description", t.description)
                                 put("parameters", json.parseToJsonElement(t.parametersJson))
                             })
@@ -160,12 +163,14 @@ class OpenAiCompatibleProvider : AgentProvider {
         var id: String = ""
         var name: String = ""
         var args: String = ""
-        fun toToolCall() = ToolCall(
+        fun toToolCall(internalize: (String) -> String) = ToolCall(
             id = id.ifEmpty { "call_${name}_${args.hashCode()}" },
-            name = name,
+            name = internalize(name),
             argumentsJson = args.ifEmpty { "{}" },
         )
     }
+
+    private fun MutableToolCall.toToolCall() = toToolCall { internalName(it) }
 
     override suspend fun listModels(config: ProviderConfig): List<String> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
