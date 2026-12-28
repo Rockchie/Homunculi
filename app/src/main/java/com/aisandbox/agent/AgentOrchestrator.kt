@@ -99,19 +99,26 @@ class AgentOrchestrator(
 
                 val messages = buildMessageList(threadId, project, agent, grantedCapabilities)
                 val toolSchemas = tools.schemasFor(grantedCapabilities)
-                val textBuffer = StringBuilder()
-                val toolCalls = mutableListOf<ToolCall>()
+               val textBuffer = StringBuilder()
+val toolCalls = mutableListOf<ToolCall>()
+var streamFailure: String? = null
 
-                try {
-                    adapter.streamChat(providerConfig, agent.model, messages, toolSchemas) { event ->
-                        when (event) {
-                            is ProviderEvent.TextDelta -> textBuffer.append(event.delta)
-                            is ProviderEvent.ToolCallsComplete -> toolCalls.addAll(event.calls)
-                            is ProviderEvent.Completed -> Unit
-                            is ProviderEvent.Failed -> throw RuntimeException(event.error)
-                            is ProviderEvent.ToolCallDelta -> Unit
-                        }
-                    }
+try {
+    adapter.streamChat(providerConfig, agent.model, messages, toolSchemas) { event ->
+        when (event) {
+            is ProviderEvent.TextDelta -> textBuffer.append(event.delta)
+            is ProviderEvent.ToolCallsComplete -> toolCalls.addAll(event.calls)
+            is ProviderEvent.Completed -> Unit
+            is ProviderEvent.Failed -> streamFailure = event.error
+            is ProviderEvent.ToolCallDelta -> Unit
+        }
+    }
+    streamFailure?.let { throw RuntimeException(it) }
+} catch (c: CancellationException) { throw c }
+  catch (t: Throwable) {
+    onEvent(OrchestratorEvent.Error(t.message ?: "provider failure"))
+    throw t
+}
                 } catch (c: CancellationException) { throw c }
                   catch (t: Throwable) {
                     onEvent(OrchestratorEvent.Error(t.message ?: "provider failure"))
