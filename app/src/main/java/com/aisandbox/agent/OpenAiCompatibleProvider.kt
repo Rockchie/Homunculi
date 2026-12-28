@@ -10,6 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -23,8 +24,14 @@ class OpenAiCompatibleProvider : AgentProvider {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private fun apiName(internalId: String) = internalId.replace('.', '_')
-    private fun internalName(apiName: String) = apiName.replace('_', '.')
+    /** core.list_files -> core_list_files (DeepSeek allows only [a-zA-Z0-9_-]). */
+    private fun toApiName(internalId: String) = internalId.replace('.', '_')
+
+    /** core_list_files -> core.list_files (replace only the FIRST underscore). */
+    private fun toInternalName(apiName: String): String {
+        val i = apiName.indexOf('_')
+        return if (i < 0) apiName else apiName.substring(0, i) + "." + apiName.substring(i + 1)
+    }
 
     override suspend fun streamChat(
         config: ProviderConfig,
@@ -106,7 +113,7 @@ class OpenAiCompatibleProvider : AgentProvider {
                                         put("id", tc.id)
                                         put("type", "function")
                                         put("function", buildJsonObject {
-                                            put("name", apiName(tc.name))
+                                            put("name", toApiName(tc.name))
                                             put("arguments", tc.argumentsJson)
                                         })
                                     })
@@ -122,7 +129,7 @@ class OpenAiCompatibleProvider : AgentProvider {
                         add(buildJsonObject {
                             put("type", "function")
                             put("function", buildJsonObject {
-                                put("name", apiName(t.name))
+                                put("name", toApiName(t.name))
                                 put("description", t.description)
                                 put("parameters", json.parseToJsonElement(t.parametersJson))
                             })
@@ -159,18 +166,27 @@ class OpenAiCompatibleProvider : AgentProvider {
         }
     }
 
-    private class MutableToolCall {
+    private inner class MutableToolCall {
         var id: String = ""
         var name: String = ""
         var args: String = ""
-        fun toToolCall(internalize: (String) -> String) = ToolCall(
-            id = id.ifEmpty { "call_${name}_${args.hashCode()}" },
-            name = internalize(name),
-            argumentsJson = args.ifEmpty { "{}" },
-        )
+        fun toToolCall(): ToolCall {
+            // Ensure every tool_call_id is unique — DeepSeek reuses ids across parallel calls.
+            val finalId = if (id.isBlank() || id in seenIds) {
+                "call_${UUID.randomUUID().toString().take(12)}"
+            } else {
+                id
+            }
+            seenIds += finalId
+            return ToolCall(
+                id = finalId,
+                name = toInternalName(name),
+                argumentsJson = args.ifEmpty { "{}" },
+            )
+        }
     }
 
-    private fun MutableToolCall.toToolCall() = toToolCall { internalName(it) }
+    private val seenIds = mutableSetOf<String>()
 
     override suspend fun listModels(config: ProviderConfig): List<String> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
