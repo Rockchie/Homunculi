@@ -26,11 +26,33 @@ jobs:
             echo "Already bootstrapped, skipping."
           fi
 
-      - name: Cache debug keystore
-        uses: actions/cache@v4
+      - name: Restore or create debug keystore
+        id: keystore
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
-          key: homunculi-debug-keystore-v3
+          key: homunculi-debug-keystore-fixed
+
+      - name: Create debug keystore if missing
+        if: steps.keystore.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -v \
+            -keystore ~/.android/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Save debug keystore
+        if: steps.keystore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: homunculi-debug-keystore-fixed
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
