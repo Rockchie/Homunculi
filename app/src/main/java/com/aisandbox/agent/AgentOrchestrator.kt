@@ -135,6 +135,18 @@ class AgentOrchestrator(
 
                 if (textBuffer.isNotEmpty()) onEvent(OrchestratorEvent.TextDelta(textBuffer.toString()))
 
+                // Ensure every tool_call_id is unique before saving the assistant message,
+                // so it matches the tool results we're about to write.
+                val seen = mutableSetOf<String>()
+                val normalizedCalls = toolCalls.map { tc ->
+                    val id = if (tc.id.isBlank() || !seen.add(tc.id)) {
+                        "call_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+                    } else {
+                        tc.id
+                    }
+                    tc.copy(id = id)
+                }
+
                 val assistantId = UUID.randomUUID().toString()
                 db.messageDao().insert(
                     MessageEntity(
@@ -143,7 +155,8 @@ class AgentOrchestrator(
                         role = "assistant",
                         content = textBuffer.toString().takeIf { it.isNotBlank() },
                         toolCallId = null,
-                        toolCallsJson = if (toolCalls.isNotEmpty()) json.encodeToString(toolCalls) else null,
+                        toolCallsJson = if (normalizedCalls.isNotEmpty())
+                            json.encodeToString(normalizedCalls) else null,
                         parentMessageId = null,
                         taskId = taskId,
                         seq = db.messageDao().nextSeq(threadId),
@@ -151,12 +164,13 @@ class AgentOrchestrator(
                     )
                 )
 
-                if (toolCalls.isEmpty()) {
+                if (normalizedCalls.isEmpty()) {
                     finished = true
                     continue
                 }
 
-                for (tc in toolCalls) {
+                // Execute every tool call and record a result for each — no early break.
+                for (tc in normalizedCalls) {
                     currentCoroutineContext().ensureActive()
                     val result = executeTool(
                         tc, threadId, project, agent, taskId, grantedCapabilities, folderUri, onEvent
@@ -178,7 +192,6 @@ class AgentOrchestrator(
                     if (tc.name == "core.finish_task" && result.isSuccess) {
                         db.threadDao().updateReport(threadId, result.asText())
                         finished = true
-                        break
                     }
                 }
             }
@@ -337,4 +350,4 @@ class AgentOrchestrator(
             emptyMap()
         }
     }
-}
+} 
