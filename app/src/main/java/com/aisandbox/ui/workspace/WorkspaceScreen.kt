@@ -1,19 +1,29 @@
 package com.aisandbox.ui.workspace
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aisandbox.di.AppContainer
 import com.aisandbox.ui.preview.PreviewPane
 import com.aisandbox.ui.shell.AdaptiveShell
+import kotlinx.coroutines.launch
 
 enum class WorkspacePaneMode { FULL, CHAT_ONLY, PREVIEW_AND_FILES }
 
@@ -76,14 +86,21 @@ fun WorkspaceScreen(
         }
 
         WorkspacePaneMode.PREVIEW_AND_FILES -> {
+            var openFile by remember(projectId) { mutableStateOf<String?>(null) }
+
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (openFile != null) {
+                        IconButton(onClick = { openFile = null }) { Text("←") }
+                    }
                     Text(
-                        "Preview & Files",
+                        openFile ?: "Files",
                         style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     if (folderUri == null) {
@@ -91,25 +108,38 @@ fun WorkspaceScreen(
                     }
                 }
                 HorizontalDivider()
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(0.45f).fillMaxHeight()) {
-                        FilesPane(
-                            vm = vm,
-                            onGrantFolder = { folderPicker.launch(null) },
-                        )
-                    }
-                    VerticalDivider()
-                    Box(Modifier.weight(0.55f).fillMaxHeight()) {
-                        PreviewPane(
-                            session = previewSession,
-                            hasFolder = folderUri != null,
-                            consoleLogs = consoleLogs,
-                            onConsoleLog = vm::handleConsoleLog,
-                            onStart = vm::startPreview,
-                            onRefresh = vm::refreshPreview,
-                            onStop = vm::stopPreview,
-                            onClearLogs = vm::clearConsoleLogs,
-                        )
+
+                if (openFile == null) {
+                    FilesListPane(
+                        vm = vm,
+                        folderUri = folderUri,
+                        onFileOpen = { openFile = it },
+                        onGrantFolder = { folderPicker.launch(null) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(0.55f).fillMaxWidth()) {
+                            PreviewPane(
+                                session = previewSession,
+                                hasFolder = folderUri != null,
+                                consoleLogs = consoleLogs,
+                                onConsoleLog = vm::handleConsoleLog,
+                                onStart = vm::startPreview,
+                                onRefresh = vm::refreshPreview,
+                                onStop = vm::stopPreview,
+                                onClearLogs = vm::clearConsoleLogs,
+                            )
+                        }
+                        HorizontalDivider()
+                        Box(Modifier.weight(0.45f).fillMaxWidth()) {
+                            FileEditorPane(
+                                vm = vm,
+                                folderUri = folderUri,
+                                path = openFile,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
@@ -133,8 +163,10 @@ fun WorkspaceScreen(
                     AdaptiveShell(
                         chatPane = { ChatPane(vm) },
                         filesPane = {
-                            FilesPane(
+                            FilesListPane(
                                 vm = vm,
+                                folderUri = folderUri,
+                                onFileOpen = { },
                                 onGrantFolder = { folderPicker.launch(null) },
                             )
                         },
@@ -153,6 +185,178 @@ fun WorkspaceScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FilesListPane(
+    vm: WorkspaceViewModel,
+    folderUri: String?,
+    onFileOpen: (String) -> Unit,
+    onGrantFolder: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val refreshTick by vm.refreshTick.collectAsState()
+    val scope = rememberCoroutineScope()
+    var currentPath by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    suspend fun refresh() {
+        val uri = folderUri ?: return
+        loading = true
+        try {
+            entries = vm.listFiles(Uri.parse(uri), currentPath)
+        } catch (_: Throwable) {
+            entries = emptyList()
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(currentPath, folderUri, refreshTick) { refresh() }
+
+    if (folderUri == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("No folder granted", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onGrantFolder) { Text("Grant folder") }
+            }
+        }
+        return
+    }
+
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (currentPath.isNotEmpty()) {
+                TextButton(onClick = { currentPath = currentPath.substringBeforeLast('/', "") }) {
+                    Text("↑ up")
+                }
+            }
+            Text(
+                currentPath.ifEmpty { "root" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = { scope.launch { refresh() } }) { Text("↻") }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        HorizontalDivider()
+
+        if (entries.isEmpty() && !loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "Folder is empty",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            val sorted = remember(entries) {
+                entries.sortedWith(compareBy({ !it.endsWith("/") }, { it.lowercase() }))
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(sorted, key = { it }) { entry ->
+                    val isDir = entry.endsWith("/")
+                    val name = entry.trimEnd('/')
+                    val childPath = if (currentPath.isEmpty()) name else "$currentPath/$name"
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (isDir) currentPath = childPath else onFileOpen(childPath)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (isDir) "📁" else "📄", modifier = Modifier.padding(end = 10.dp))
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isDir) {
+                            Text(
+                                "›",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileEditorPane(
+    vm: WorkspaceViewModel,
+    folderUri: String?,
+    path: String,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var content by remember(path, folderUri) { mutableStateOf("") }
+    var original by remember(path, folderUri) { mutableStateOf("") }
+    var loading by remember(path, folderUri) { mutableStateOf(true) }
+    var saving by remember(path, folderUri) { mutableStateOf(false) }
+
+    LaunchedEffect(path, folderUri) {
+        loading = true
+        val uri = folderUri
+        val text = if (uri != null) vm.readFile(Uri.parse(uri), path) ?: "" else ""
+        content = text
+        original = text
+        loading = false
+    }
+
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                path,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (folderUri != null && content != original && !saving) {
+                Button(onClick = {
+                    scope.launch {
+                        saving = true
+                        val ok = vm.writeFile(Uri.parse(folderUri), path, content)
+                        saving = false
+                        if (ok) original = content
+                    }
+                }) { Text("Save") }
+            }
+        }
+        HorizontalDivider()
+        if (loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else {
+            OutlinedTextField(
+                value = content,
+                onValueChange = { content = it },
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+            )
         }
     }
 }
