@@ -57,10 +57,7 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
                 shape = RoundedCornerShape(10.dp),
             ) {
-                Row(
-                    Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         msg,
                         color = MaterialTheme.colorScheme.onErrorContainer,
@@ -75,10 +72,7 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
         }
 
         if (visibleMessages.isEmpty() && !isRunning) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(24.dp),
@@ -106,10 +100,7 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(4.dp),
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 pendingTool?.let { "Running $it" } ?: "Thinking…",
@@ -125,7 +116,11 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
         HorizontalDivider()
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
             Row(
-                Modifier.fillMaxWidth().padding(10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(10.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 OutlinedTextField(
