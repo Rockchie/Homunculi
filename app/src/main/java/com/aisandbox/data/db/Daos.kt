@@ -39,6 +39,15 @@ interface MessageDao {
     @Query("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE threadId = :threadId")
     suspend fun nextSeq(threadId: String): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(message: MessageEntity)
+
+    @Query("UPDATE messages SET content = substr(content, 1, 20000) || ' ... [truncated]' WHERE content IS NOT NULL AND length(content) > 20000")
+    suspend fun truncateLargeContents()
+
+    @Query("UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(toolCallsJson) > 100000")
+    suspend fun clearHugeToolCalls()
+
+    @Query("DELETE FROM messages WHERE role = 'tool' AND parentMessageId IN (SELECT id FROM messages WHERE role = 'assistant' AND toolCallsJson IS NULL)")
+    suspend fun deleteOrphanToolMessages()
 }
 
 @Dao
