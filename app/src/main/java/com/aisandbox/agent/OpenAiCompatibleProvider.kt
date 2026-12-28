@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import kotlinx.serialization.json.intOrNull
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -128,7 +129,7 @@ class OpenAiCompatibleProvider : AgentProvider {
         }
         delta["tool_calls"]?.jsonArray?.forEach { el ->
             val tc = el.jsonObject
-            val index = tc["index"]?.jsonPrimitive?.int ?: return@forEach
+            val index = tc["index"]?.jsonPrimitive?.intOrNull ?: 0
             val slot = toolAccum.getOrPut(index) { MutableToolCall() }
             tc["id"]?.jsonPrimitive?.contentOrNull?.let { slot.id = it }
             tc["function"]?.jsonObject?.let { fn ->
