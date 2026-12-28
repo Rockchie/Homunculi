@@ -25,8 +25,13 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
 
     val visibleMessages = remember(messages, showTools) {
-        if (showTools) messages
-        else messages.filter { it.role != "tool" }
+        messages.filter { m ->
+            when {
+                m.role == "tool" -> showTools
+                m.role == "assistant" -> !m.content.isNullOrBlank()
+                else -> true
+            }
+        }
     }
 
     LaunchedEffect(visibleMessages.size, isRunning) {
