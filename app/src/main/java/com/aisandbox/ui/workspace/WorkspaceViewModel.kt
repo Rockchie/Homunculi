@@ -81,11 +81,6 @@ class WorkspaceViewModel(
             val p = projects.getById(projectId)
             _project.value = p
             if (p != null) {
-                try {
-                    db.messageDao().clearHugeToolCalls()
-                    db.messageDao().deleteOrphanToolMessages()
-                    db.messageDao().deleteOversizedMessages()
-                } catch (_: Throwable) { }
                 _thread.value = threads.getById(p.rootThreadId)
             }
         }
