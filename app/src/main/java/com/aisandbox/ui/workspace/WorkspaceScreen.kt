@@ -61,6 +61,19 @@ fun WorkspaceScreen(
     val folderUri = project?.folderUri
     var showConsole by remember { mutableStateOf(false) }
 
+    // Auto-start the preview once when entering a preview view for a project with a granted folder.
+    var autoStarted by remember(projectId) { mutableStateOf(false) }
+    LaunchedEffect(paneMode, folderUri, previewSession) {
+        if (paneMode == WorkspacePaneMode.PREVIEW_ONLY &&
+            folderUri != null &&
+            previewSession == null &&
+            !autoStarted
+        ) {
+            autoStarted = true
+            vm.startPreview()
+        }
+    }
+
     when (paneMode) {
         WorkspacePaneMode.CHAT_ONLY -> {
             Column(
