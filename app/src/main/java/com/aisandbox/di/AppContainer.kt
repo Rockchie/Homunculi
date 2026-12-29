@@ -11,6 +11,7 @@ import com.aisandbox.data.ToolUsageRepository
 import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.fs.SafBroker
 import com.aisandbox.modules.ModuleAgentProxy
+import com.aisandbox.modules.ModuleLogStore
 import com.aisandbox.modules.ModuleRegistry
 import com.aisandbox.modules.ModuleStorage
 import com.aisandbox.preview.PreviewManager
@@ -38,6 +39,7 @@ class AppContainer(private val app: Application) {
 
     val moduleRegistry: ModuleRegistry by lazy { ModuleRegistry(app) }
     val moduleStorage: ModuleStorage by lazy { ModuleStorage(app) }
+    val moduleLogStore: ModuleLogStore by lazy { ModuleLogStore() }
     private val moduleScope by lazy { CoroutineScope(Dispatchers.IO + SupervisorJob()) }
     val moduleAgentProxy: ModuleAgentProxy by lazy {
         ModuleAgentProxy(database, credentialStore, providerFactory, moduleScope)
@@ -65,8 +67,13 @@ class AppContainer(private val app: Application) {
             register(GetPreviewStatusTool())
             register(CreateModuleTool())
             register(WriteModuleFileTool())
+            register(ReadModuleFileTool())
+            register(ListModuleFilesTool())
             register(InstallModuleTool())
             register(ListModulesTool())
+            register(UninstallModuleTool())
+            register(GetModuleLogsTool())
+            register(TestModuleTool())
         }
     }
 
@@ -77,6 +84,8 @@ class AppContainer(private val app: Application) {
             memoryRepo = memoryRepo, usageRepo = usageRepo,
             previewManager = previewManager,
             moduleRegistry = moduleRegistry,
+            moduleLogStore = moduleLogStore,
+            appContext = app,
         )
     }
 }
