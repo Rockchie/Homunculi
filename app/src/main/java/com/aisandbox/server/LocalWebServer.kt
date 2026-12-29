@@ -8,6 +8,7 @@ import java.net.URLEncoder
 class LocalWebServer(
     private val rootDir: File,
     port: Int = 0,
+    private val injectDiagnostics: Boolean = true,
 ) : NanoHTTPD("127.0.0.1", port) {
 
     fun urlFor(path: String = "/"): String =
@@ -46,7 +47,7 @@ class LocalWebServer(
                 newFixedLengthResponse(
                     Response.Status.OK,
                     "text/html; charset=utf-8",
-                    injectDiagnostics(html),
+                    if (injectDiagnostics) injectDiagnostics(html) else html,
                 )
             } else {
                 newChunkedResponse(Response.Status.OK, mimeTypeFor(file.name), file.inputStream())
@@ -91,7 +92,7 @@ class LocalWebServer(
         return newFixedLengthResponse(
             Response.Status.OK,
             "text/html; charset=utf-8",
-            injectDiagnostics(sb.toString()),
+            if (injectDiagnostics) injectDiagnostics(sb.toString()) else sb.toString(),
         )
     }
 
