@@ -35,6 +35,7 @@ class AppContainer(private val app: Application) {
             register(ListFilesTool())
             register(ReadFileTool())
             register(WriteFileTool())
+            register(AppendFileTool())
             register(EditFileTool())
             register(CreateDirectoryTool())
             register(DeleteFileTool())
