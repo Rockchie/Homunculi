@@ -1,8 +1,10 @@
 package com.aisandbox.ui.workspace
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aisandbox.WorkSessionService
 import com.aisandbox.agent.AgentOrchestrator
 import com.aisandbox.agent.OrchestratorEvent
 import com.aisandbox.data.ProjectRepository
@@ -35,6 +37,7 @@ class WorkspaceViewModel(
     private val safBroker: SafBroker,
     private val previewManager: PreviewManager,
     private val db: AppDatabase,
+    private val appContext: Context,
 ) : ViewModel() {
 
     private val _project = MutableStateFlow<ProjectEntity?>(null)
@@ -112,6 +115,7 @@ class WorkspaceViewModel(
                 return@launch
             }
             _localRunning.value = true
+            WorkSessionService.start(appContext)
             try {
                 orchestrator.submitUserMessage(t.id, text) { event ->
                     when (event) {
@@ -153,6 +157,7 @@ class WorkspaceViewModel(
                 _pendingTool.value = null
             } finally {
                 _localRunning.value = false
+                WorkSessionService.stop(appContext)
             }
         }
     }
