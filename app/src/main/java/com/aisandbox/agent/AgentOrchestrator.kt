@@ -279,8 +279,7 @@ class AgentOrchestrator(
         val visibleTools = tools.visibleTo(grantedCapabilities)
 
         val toolListText = visibleTools.joinToString("\n") { t ->
-            val name = apiToolName(t.id)
-            "- $name: ${t.description}"
+            "- ${apiToolName(t.id)}: ${t.description}"
         }
 
         val systemPrompt = buildString {
@@ -334,7 +333,7 @@ class AgentOrchestrator(
             appendLine(toolListText)
         }
 
-        val rawMessages = mutableListOf(ChatMessage(ChatMessage.Role.SYSTEM, systemPrompt))
+        val raw = mutableListOf(ChatMessage(ChatMessage.Role.SYSTEM, systemPrompt))
         history.forEach { m ->
             val role = when (m.role) {
                 "system" -> ChatMessage.Role.SYSTEM
@@ -349,26 +348,87 @@ class AgentOrchestrator(
             val content = m.content?.let { c ->
                 if (m.role == "tool") truncate(c, 20_000) else truncate(c, 100_000)
             }
-            rawMessages += ChatMessage(
-                role = role, content = content,
-                toolCallId = m.toolCallId, toolCalls = parsedCalls,
+            raw += ChatMessage(
+                role = role,
+                content = content,
+                toolCallId = m.toolCallId,
+                toolCalls = parsedCalls,
             )
         }
 
-        val validToolCallIds = HashSet<String>()
-        val sanitized = ArrayList<ChatMessage>(rawMessages.size)
-        for (m in rawMessages) {
-            when {
-                m.role == ChatMessage.Role.ASSISTANT -> {
-                    if (m.content.isNullOrBlank() && m.toolCalls.isEmpty()) continue
-                    m.toolCalls.forEach { validToolCallIds.add(it.id) }
+        // Rebuild strictly valid tool-call sequence:
+        // - Assistant with toolCalls is immediately followed by exactly one TOOL per call.
+        // - Missing results get a synthetic error TOOL message.
+        // - Orphan TOOL messages are dropped.
+        // - Duplicate/blank tool_call IDs are repaired.
+        val sanitized = ArrayList<ChatMessage>(raw.size)
+        var i = 0
+        while (i < raw.size) {
+            val m = raw[i]
+            when (m.role) {
+                ChatMessage.Role.TOOL -> {
+                    // Orphan tool message (no preceding assistant tool_calls) — drop.
+                    i++
+                }
+                ChatMessage.Role.ASSISTANT -> {
+                    if (m.toolCalls.isEmpty()) {
+                        if (!m.content.isNullOrBlank()) sanitized.add(m)
+                        i++
+                    } else {
+                        val seen = HashSet<String>()
+                        val normalizedCalls = m.toolCalls.mapIndexed { idx, tc ->
+                            val fixedId = if (tc.id.isBlank() || !seen.add(tc.id)) {
+                                "call_repaired_${i}_${idx}_${UUID.randomUUID().toString().take(8)}"
+                            } else tc.id
+                            tc.copy(id = fixedId)
+                        }
+
+                        // Collect contiguous TOOL messages immediately after this assistant message.
+                        val followingTools = mutableListOf<ChatMessage>()
+                        var j = i + 1
+                        while (j < raw.size && raw[j].role == ChatMessage.Role.TOOL) {
+                            followingTools.add(raw[j])
+                            j++
+                        }
+
+                        val unused = followingTools.toMutableList()
+                        val orderedTools = mutableListOf<ChatMessage>()
+                        normalizedCalls.forEach { tc ->
+                            val exact = unused.firstOrNull { it.toolCallId == tc.id }
+                            if (exact != null) {
+                                unused.remove(exact)
+                                orderedTools.add(exact)
+                            } else {
+                                val fallback = unused.firstOrNull()
+                                if (fallback != null) {
+                                    unused.remove(fallback)
+                                    orderedTools.add(fallback.copy(toolCallId = tc.id))
+                                } else {
+                                    orderedTools.add(
+                                        ChatMessage(
+                                            role = ChatMessage.Role.TOOL,
+                                            content = "ERROR: tool result unavailable (interrupted or cleaned up)",
+                                            toolCallId = tc.id,
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        sanitized.add(
+                            m.copy(
+                                content = m.content?.takeIf { it.isNotBlank() },
+                                toolCalls = normalizedCalls,
+                            )
+                        )
+                        sanitized.addAll(orderedTools)
+                        i = j
+                    }
+                }
+                else -> {
                     sanitized.add(m)
+                    i++
                 }
-                m.role == ChatMessage.Role.TOOL -> {
-                    val id = m.toolCallId
-                    if (id != null && validToolCallIds.contains(id)) sanitized.add(m)
-                }
-                else -> sanitized.add(m)
             }
         }
         return sanitized
