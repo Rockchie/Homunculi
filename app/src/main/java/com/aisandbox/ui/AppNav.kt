@@ -50,93 +50,225 @@ fun AppNav(container: AppContainer) {
     var sidebarVisible by remember { mutableStateOf(isWide) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var sidebarWidthDp by remember { mutableStateOf(280f) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var chatVisible by remember { mutableStateOf(false) }
 
-    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Surface(
-            modifier = Modifier.fillMaxHeight().width(56.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        ) {
-            Column(
-                Modifier.fillMaxSize().padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable { showNewProjectDialog = true }
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("+", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-
-                RailButton("💬", section == RailSection.CHAT) {
-                    section = RailSection.CHAT
-                    sidebarVisible = isWide
-                }
-                RailButton("📁", section == RailSection.PROJECTS) {
-                    section = RailSection.PROJECTS
-                    sidebarVisible = isWide
-                }
-                RailButton("🧩", section == RailSection.ARTIFACTS) {
-                    section = RailSection.ARTIFACTS
-                    sidebarVisible = false
-                }
-                RailButton("⚙", section == RailSection.SETTINGS) {
-                    section = RailSection.SETTINGS
-                    sidebarVisible = false
-                }
-
-                Spacer(Modifier.weight(1f))
-
-                RailButton(
-                    icon = if (sidebarVisible) "◀" else "▶",
-                    selected = sidebarVisible,
-                ) {
-                    sidebarVisible = !sidebarVisible
-                }
-            }
+    if (fullscreen && activeProjectId != null) {
+        // Fullscreen preview: no rail, no sidebar; only the preview + exit button
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            WorkspaceScreen(
+                projectId = activeProjectId!!,
+                onBack = { fullscreen = false },
+                container = container,
+                paneMode = WorkspacePaneMode.PREVIEW_ONLY,
+                chatOpen = false,
+                onToggleChat = {},
+                onToggleFullscreen = { fullscreen = false },
+                fullscreen = true,
+            )
         }
+    } else {
+        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            // Persistent left icon rail — inset from status bar + nav bar
+            Surface(
+                modifier = Modifier.fillMaxHeight().width(56.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { showNewProjectDialog = true }
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("+", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
 
-        when (section) {
-            RailSection.SETTINGS -> Box(Modifier.weight(1f).fillMaxHeight()) {
-                ProviderConfigScreen(
-                    container = container,
-                    onBack = { section = RailSection.PROJECTS },
-                )
-            }
+                    Spacer(Modifier.height(2.dp))
 
-            RailSection.ARTIFACTS -> Box(Modifier.weight(1f).fillMaxHeight()) {
-                ArtifactsOverview(
-                    projects = projects,
-                    onOpen = {
-                        activeProjectId = it
+                    RailButton("💬", section == RailSection.CHAT) {
+                        section = RailSection.CHAT
+                        if (isWide) sidebarVisible = true
+                    }
+                    RailButton("📁", section == RailSection.PROJECTS) {
                         section = RailSection.PROJECTS
-                    },
-                )
+                        if (isWide) sidebarVisible = true
+                    }
+                    RailButton("🧩", section == RailSection.ARTIFACTS) {
+                        section = RailSection.ARTIFACTS
+                        sidebarVisible = false
+                    }
+                    RailButton("⚙", section == RailSection.SETTINGS) {
+                        section = RailSection.SETTINGS
+                        sidebarVisible = false
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    RailButton(
+                        icon = if (sidebarVisible) "◀" else "▶",
+                        selected = sidebarVisible,
+                    ) {
+                        sidebarVisible = !sidebarVisible
+                    }
+                }
             }
 
-            RailSection.PROJECTS, RailSection.CHAT -> {
-                val pid = activeProjectId
+            // Project list sidebar (Projects and Chat sections)
+            if (sidebarVisible && (section == RailSection.PROJECTS || section == RailSection.CHAT)) {
+                Box(Modifier.fillMaxHeight().width(sidebarWidthDp.dp)) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                                .padding(12.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (section == RailSection.CHAT) "Chats" else "Projects",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { showNewProjectDialog = true }) { Text("+ New") }
+                            }
 
-                // Left pane: Projects list when nothing selected, chat when a project is active.
-                if (sidebarVisible) {
-                    Box(Modifier.fillMaxHeight().width(sidebarWidthDp.dp)) {
+                            if (projects.isEmpty()) {
+                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        "No projects yet",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    items(projects, key = { it.id }) { p ->
+                                        val selected = p.id == activeProjectId
+                                        Surface(
+                                            onClick = { activeProjectId = p.id },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                            else Color.Transparent,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text("📄", modifier = Modifier.padding(end = 8.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        p.name,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        if (p.folderUri == null) "No folder" else "Folder granted",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VerticalResizeHandle(
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
+                        onDrag = { deltaPx ->
+                            sidebarWidthDp = (sidebarWidthDp + deltaPx / 2f).coerceIn(220f, 460f)
+                        },
+                    )
+                }
+            }
+
+            // Main content
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                when (section) {
+                    RailSection.SETTINGS -> ProviderConfigScreen(
+                        container = container,
+                        onBack = { section = RailSection.PROJECTS },
+                    )
+
+                    RailSection.ARTIFACTS -> {
+                        val pid = activeProjectId
                         if (pid == null) {
-                            SidebarPane(
-                                title = "Projects",
-                                projects = projects,
-                                selectedId = null,
-                                onSelect = {
-                                    activeProjectId = it
-                                    section = RailSection.PROJECTS
-                                },
+                            EmptyWorkspace(
+                                onSelectProject = { activeProjectId = it },
                                 onNewProject = { showNewProjectDialog = true },
-                                modifier = Modifier.fillMaxSize(),
                             )
-                        } else if (isWide) {
+                        } else {
+                            WorkspaceScreen(
+                                projectId = pid,
+                                onBack = {
+                                    section = RailSection.PROJECTS
+                                    if (isWide) sidebarVisible = true
+                                },
+                                container = container,
+                                paneMode = WorkspacePaneMode.PREVIEW_ONLY,
+                                chatOpen = chatVisible,
+                                onToggleChat = { chatVisible = !chatVisible },
+                                onToggleFullscreen = { fullscreen = true },
+                                fullscreen = false,
+                            )
+                        }
+                    }
+
+                    RailSection.PROJECTS -> {
+                        val pid = activeProjectId
+                        if (pid == null) {
+                            EmptyWorkspace(
+                                onSelectProject = { activeProjectId = it },
+                                onNewProject = { showNewProjectDialog = true },
+                            )
+                        } else {
+                            WorkspaceScreen(
+                                projectId = pid,
+                                onBack = { activeProjectId = null },
+                                container = container,
+                                paneMode = WorkspacePaneMode.PREVIEW_ONLY,
+                                chatOpen = chatVisible,
+                                onToggleChat = { chatVisible = !chatVisible },
+                                onToggleFullscreen = { fullscreen = true },
+                                fullscreen = false,
+                            )
+                        }
+                    }
+
+                    RailSection.CHAT -> {
+                        val pid = activeProjectId
+                        if (pid == null) {
+                            EmptyWorkspace(
+                                onSelectProject = { activeProjectId = it },
+                                onNewProject = { showNewProjectDialog = true },
+                            )
+                        } else {
                             WorkspaceScreen(
                                 projectId = pid,
                                 onBack = { activeProjectId = null },
@@ -144,37 +276,6 @@ fun AppNav(container: AppContainer) {
                                 paneMode = WorkspacePaneMode.CHAT_ONLY,
                             )
                         }
-                        VerticalResizeHandle(
-                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
-                            onDrag = { deltaPx ->
-                                sidebarWidthDp = (sidebarWidthDp + deltaPx / 2f).coerceIn(220f, 460f)
-                            },
-                        )
-                    }
-                }
-
-                // Right pane: Preview & Files when a project is selected; otherwise an empty state.
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (pid == null) {
-                        EmptyWorkspace(
-                            onSelectProject = { activeProjectId = it },
-                            onNewProject = { showNewProjectDialog = true },
-                        )
-                    } else if (isWide && sidebarVisible) {
-                        WorkspaceScreen(
-                            projectId = pid,
-                            onBack = { activeProjectId = null },
-                            container = container,
-                            paneMode = WorkspacePaneMode.PREVIEW_AND_FILES,
-                        )
-                    } else if (pid != null) {
-                        // Compact: only one pane visible, so show chat full-screen.
-                        WorkspaceScreen(
-                            projectId = pid,
-                            onBack = { activeProjectId = null },
-                            container = container,
-                            paneMode = WorkspacePaneMode.FULL,
-                        )
                     }
                 }
             }
@@ -187,7 +288,7 @@ fun AppNav(container: AppContainer) {
             onCreate = { name, instructions ->
                 projectVm.create(name, instructions) { id ->
                     activeProjectId = id
-                    section = RailSection.PROJECTS
+                    section = RailSection.CHAT
                     showNewProjectDialog = false
                 }
             },
@@ -217,86 +318,12 @@ private fun RailButton(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SidebarPane(
-    title: String,
-    projects: List<ProjectEntity>,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
-    onNewProject: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-    ) {
-        Column(Modifier.fillMaxSize().padding(12.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = onNewProject) { Text("+ New") }
-            }
-
-            if (projects.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "No projects yet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(projects, key = { it.id }) { p ->
-                        val selected = p.id == selectedId
-                        Surface(
-                            onClick = { onSelect(p.id) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-                            else Color.Transparent,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("📄", modifier = Modifier.padding(end = 8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        p.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        if (p.folderUri == null) "No folder" else "Folder granted",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun EmptyWorkspace(
     onSelectProject: (String) -> Unit,
     onNewProject: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(32.dp),
@@ -310,39 +337,6 @@ private fun EmptyWorkspace(
             )
             Spacer(Modifier.height(16.dp))
             Button(onClick = onNewProject) { Text("+ New project") }
-        }
-    }
-}
-
-@Composable
-private fun ArtifactsOverview(
-    projects: List<ProjectEntity>,
-    onOpen: (String) -> Unit,
-) {
-    Box(Modifier.fillMaxSize().padding(24.dp)) {
-        Column {
-            Text("Artifacts", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Open a project to inspect its artifacts.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(projects, key = { it.id }) { p ->
-                    Card(modifier = Modifier.fillMaxWidth().clickable { onOpen(p.id) }) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                if (p.folderUri == null) "No folder granted" else "Folder granted",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -379,6 +373,8 @@ private fun NewProjectDialog(
                 onClick = { onCreate(name.trim(), instructions.trim()) },
             ) { Text("Create") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
     )
 }
