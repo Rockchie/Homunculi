@@ -196,6 +196,75 @@ public final class AgentDao_Impl implements AgentDao {
   }
 
   @Override
+  public Object getAllOnce(final Continuation<? super List<AgentEntity>> $completion) {
+    final String _sql = "SELECT * FROM agents";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
+    final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
+    return CoroutinesRoom.execute(__db, false, _cancellationSignal, new Callable<List<AgentEntity>>() {
+      @Override
+      @NonNull
+      public List<AgentEntity> call() throws Exception {
+        final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
+        try {
+          final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
+          final int _cursorIndexOfName = CursorUtil.getColumnIndexOrThrow(_cursor, "name");
+          final int _cursorIndexOfProviderId = CursorUtil.getColumnIndexOrThrow(_cursor, "providerId");
+          final int _cursorIndexOfModel = CursorUtil.getColumnIndexOrThrow(_cursor, "model");
+          final int _cursorIndexOfSystemPrompt = CursorUtil.getColumnIndexOrThrow(_cursor, "systemPrompt");
+          final int _cursorIndexOfTemperature = CursorUtil.getColumnIndexOrThrow(_cursor, "temperature");
+          final int _cursorIndexOfAllowedCapabilitiesJson = CursorUtil.getColumnIndexOrThrow(_cursor, "allowedCapabilitiesJson");
+          final int _cursorIndexOfContextLimit = CursorUtil.getColumnIndexOrThrow(_cursor, "contextLimit");
+          final int _cursorIndexOfMaxTurns = CursorUtil.getColumnIndexOrThrow(_cursor, "maxTurns");
+          final int _cursorIndexOfIsDefault = CursorUtil.getColumnIndexOrThrow(_cursor, "isDefault");
+          final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final List<AgentEntity> _result = new ArrayList<AgentEntity>(_cursor.getCount());
+          while (_cursor.moveToNext()) {
+            final AgentEntity _item;
+            final String _tmpId;
+            _tmpId = _cursor.getString(_cursorIndexOfId);
+            final String _tmpName;
+            _tmpName = _cursor.getString(_cursorIndexOfName);
+            final String _tmpProviderId;
+            _tmpProviderId = _cursor.getString(_cursorIndexOfProviderId);
+            final String _tmpModel;
+            _tmpModel = _cursor.getString(_cursorIndexOfModel);
+            final String _tmpSystemPrompt;
+            _tmpSystemPrompt = _cursor.getString(_cursorIndexOfSystemPrompt);
+            final Float _tmpTemperature;
+            if (_cursor.isNull(_cursorIndexOfTemperature)) {
+              _tmpTemperature = null;
+            } else {
+              _tmpTemperature = _cursor.getFloat(_cursorIndexOfTemperature);
+            }
+            final String _tmpAllowedCapabilitiesJson;
+            _tmpAllowedCapabilitiesJson = _cursor.getString(_cursorIndexOfAllowedCapabilitiesJson);
+            final Integer _tmpContextLimit;
+            if (_cursor.isNull(_cursorIndexOfContextLimit)) {
+              _tmpContextLimit = null;
+            } else {
+              _tmpContextLimit = _cursor.getInt(_cursorIndexOfContextLimit);
+            }
+            final int _tmpMaxTurns;
+            _tmpMaxTurns = _cursor.getInt(_cursorIndexOfMaxTurns);
+            final boolean _tmpIsDefault;
+            final int _tmp;
+            _tmp = _cursor.getInt(_cursorIndexOfIsDefault);
+            _tmpIsDefault = _tmp != 0;
+            final long _tmpCreatedAt;
+            _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
+            _item = new AgentEntity(_tmpId,_tmpName,_tmpProviderId,_tmpModel,_tmpSystemPrompt,_tmpTemperature,_tmpAllowedCapabilitiesJson,_tmpContextLimit,_tmpMaxTurns,_tmpIsDefault,_tmpCreatedAt);
+            _result.add(_item);
+          }
+          return _result;
+        } finally {
+          _cursor.close();
+          _statement.release();
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
   public Object getById(final String id, final Continuation<? super AgentEntity> $completion) {
     final String _sql = "SELECT * FROM agents WHERE id = ?";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
