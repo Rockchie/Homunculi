@@ -35,6 +35,7 @@ fun ChatPane(
             when {
                 m.role == "tool" -> showTools
                 m.role == "assistant" -> !m.content.isNullOrBlank()
+                m.role == "user" && m.content?.startsWith("[auto]") == true -> false
                 else -> true
             }
         }
@@ -143,17 +144,28 @@ fun ChatPane(
                     shape = RoundedCornerShape(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = {
-                        if (input.isNotBlank()) {
-                            vm.send(input.trim())
-                            input = ""
-                        }
-                    },
-                    enabled = input.isNotBlank() && !isRunning,
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                ) { Text("Send") }
+                if (isRunning) {
+                    Button(
+                        onClick = vm::stop,
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) { Text("Stop") }
+                } else {
+                    Button(
+                        onClick = {
+                            if (input.isNotBlank()) {
+                                vm.send(input.trim())
+                                input = ""
+                            }
+                        },
+                        enabled = input.isNotBlank(),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    ) { Text("Send") }
+                }
             }
         }
     }
