@@ -17,9 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
+import com.aisandbox.data.db.ThreadStatus
 import design.forge.forgeColors
 
 @Composable
@@ -35,6 +37,7 @@ fun ChatPane(
     val pendingTool by vm.pendingTool.collectAsState()
     val error by vm.error.collectAsState()
     val project by vm.project.collectAsState()
+    val thread by vm.thread.collectAsState()
     val loaded by vm.loaded.collectAsState()
     var input by remember { mutableStateOf("") }
     var showTools by remember { mutableStateOf(false) }
@@ -51,10 +54,21 @@ fun ChatPane(
         }
     }
 
-    // Snap to the bottom on the very first load so switching chats doesn't animate a scroll.
+    val statusLine: String? = remember(thread?.status, isRunning, visibleMessages.size) {
+        if (isRunning) return@remember null
+        if (visibleMessages.isEmpty()) return@remember null
+        when (thread?.status) {
+            ThreadStatus.DONE -> "Done"
+            ThreadStatus.WAITING_ON_YOU -> "Paused — reply \"continue\" to keep going"
+            ThreadStatus.CANCELLED -> "Cancelled"
+            ThreadStatus.FAILED -> "Failed"
+            else -> null
+        }
+    }
+
     var firstScrollPending by remember(vm) { mutableStateOf(true) }
-    LaunchedEffect(visibleMessages.size, isRunning) {
-        val target = visibleMessages.size + if (isRunning) 1 else 0
+    LaunchedEffect(visibleMessages.size, isRunning, statusLine) {
+        val target = visibleMessages.size + (if (isRunning) 1 else 0) + (if (statusLine != null) 1 else 0)
         if (target > 0) {
             if (firstScrollPending) {
                 listState.scrollToItem(target - 1)
@@ -168,6 +182,17 @@ fun ChatPane(
                                     color = c.textMuted,
                                 )
                             }
+                        }
+                    }
+                    if (statusLine != null) {
+                        item(key = "status_line") {
+                            Text(
+                                "— $statusLine —",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.textMuted,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }
