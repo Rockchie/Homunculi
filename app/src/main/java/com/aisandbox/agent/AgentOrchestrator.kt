@@ -1,10 +1,12 @@
 package com.aisandbox.agent
 
+import android.content.Context
 import android.net.Uri
 import com.aisandbox.data.ProjectMemoryRepository
 import com.aisandbox.data.ToolUsageRepository
 import com.aisandbox.data.db.*
 import com.aisandbox.fs.SafBroker
+import com.aisandbox.modules.ModuleLogStore
 import com.aisandbox.modules.ModuleRegistry
 import com.aisandbox.preview.PreviewManager
 import com.aisandbox.security.CredentialStore
@@ -48,6 +50,8 @@ class AgentOrchestrator(
     private val usageRepo: ToolUsageRepository,
     private val previewManager: PreviewManager,
     private val moduleRegistry: ModuleRegistry,
+    private val moduleLogStore: ModuleLogStore,
+    private val appContext: Context,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _runStates = MutableStateFlow<Map<String, RunState>>(emptyMap())
@@ -215,12 +219,12 @@ class AgentOrchestrator(
                         RegexOption.IGNORE_CASE,
                     ).containsMatchIn(body)
                     val wantsContinue = Regex(
-                        "\\b(continue|next|then|let me|I'll|I will|now |step )\\b",
+                        "\\b(continue|next|then|let me|let's|I'll|I will|now |step )\\b",
                         RegexOption.IGNORE_CASE,
                     ).containsMatchIn(body)
 
                     val treatAsComplete =
-                        asksQuestion || (looksDone && !wantsContinue) || textOnlyTurns >= 3
+                        asksQuestion || (looksDone && !wantsContinue) || textOnlyTurns >= 5
 
                     if (treatAsComplete) {
                         finished = true
@@ -310,6 +314,8 @@ class AgentOrchestrator(
             memory = memoryRepo,
             previewManager = previewManager,
             moduleRegistry = moduleRegistry,
+            moduleLogStore = moduleLogStore,
+            appContext = appContext,
         )
 
         val start = System.currentTimeMillis()
@@ -355,6 +361,7 @@ class AgentOrchestrator(
             appendLine("# Autonomy")
             appendLine("- Work autonomously. Do not stop between steps to ask \"should I continue?\" — just continue.")
             appendLine("- Only stop by calling core_finish_task (task complete) or by asking a specific question the user must answer. If asking, do NOT call core_finish_task.")
+            appendLine("- IMPORTANT: you MUST call core_finish_task when the task is complete. Without it the user sees your last text message and no completion marker.")
             appendLine("- If a file is too large for one message, call core_append_file repeatedly in the same run (~5,000 chars per call is safe).")
             appendLine("- The app may nudge you with \"[auto] Continue.\" if you paused without finishing — pick up where you left off or call core_finish_task.")
             appendLine()
@@ -373,20 +380,26 @@ class AgentOrchestrator(
             appendLine("1. core_create_module(id) — creates modules/<id>/ in app storage. id must be lowercase, e.g. hello, notes, timer.")
             appendLine("2. core_write_module_file(id, path, content) — write manifest.json, interface.html, main.js, and any CSS/assets.")
             appendLine("3. core_install_module(id) — validates manifest + entry, installs it. It appears in the Modules tab immediately.")
-            appendLine("4. core_list_modules() — list installed modules.")
+            appendLine("4. core_test_module(id, wait_ms) — REQUIRED before telling the user it's done: loads the entry in a headless WebView, returns every console line and network error. Run this and fix any errors until the output looks clean.")
+            appendLine("5. core_get_module_logs(id, tail) — after the user opens a module and reports issues, read what the live WebView logged (console.log/error/warn, network load errors, Harness.log).")
+            appendLine("6. core_read_module_file(id, path) / core_list_module_files(id) — inspect what was written, check for empty files.")
+            appendLine("7. core_uninstall_module(id) — clean slate if a module is broken beyond repair.")
             appendLine()
             appendLine("manifest.json schema: {\"manifestVersion\":1, \"id\":\"hello\", \"name\":\"Hello\", \"version\":\"1.0.0\", \"description\":\"...\", \"entry\":\"interface.html\", \"permissions\":[\"ui.toast\",\"storage.read\",\"storage.write\",\"agent.chat\"]}")
             appendLine("Allowed permissions: ui.toast (Android Toast), storage.read / storage.write (per-module key-value store), agent.chat (ask the LLM for a reply — the API key never leaves the host).")
             appendLine("Bridge available as window.Harness inside the module WebView:")
             appendLine("  Harness.moduleId() -> string")
             appendLine("  Harness.hasPermission(p) -> boolean")
-            appendLine("  Harness.log(msg) — always available, goes to logcat")
+            appendLine("  Harness.log(msg) — always available, goes to logcat and to the module log store")
             appendLine("  Harness.toast(msg) -> boolean — needs ui.toast")
             appendLine("  Harness.storageGet(key) -> string|null — needs storage.read")
             appendLine("  Harness.storageSet(key, value) -> boolean — needs storage.write")
             appendLine("  Harness.agentChat(prompt, requestId) -> void — needs agent.chat; reply arrives asynchronously via window.onHarnessAgentReply(requestId, ok, text)")
             appendLine()
             appendLine("Module HTML should use <script src=\"main.js\"></script> and reference assets with relative paths. Use plain HTML/CSS/JS (no build step, no npm, no bare imports).")
+            appendLine("A module WebView has FULL network access via JavaScript fetch() and XMLHttpRequest — no extra permission is needed. GitHub API calls work directly: fetch('https://api.github.com/repos/...', { headers: { 'Authorization': 'token <token>' } }). CORS is enforced by the WebView; api.github.com and most public APIs accept cross-origin requests from http://127.0.0.1.")
+            appendLine("Security note: do NOT put API keys or auth tokens in files inside the module folder — those files are user-visible and not secret. Store credentials via Harness.storageSet('key', value).")
+            appendLine("Before finishing a module task, ALWAYS run core_test_module and inspect its output. If it says the page loaded but logged nothing, double-check interface.html is non-empty and that main.js (if any) has no syntax errors (a common cause: unmatched braces). Read the file with core_read_module_file if unsure.")
             appendLine()
             appendLine("# Three.js")
             appendLine("Use ES modules from CDN:")
