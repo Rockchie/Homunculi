@@ -130,7 +130,7 @@ class WorkspaceViewModel(
                                     val uri = _project.value?.folderUri
                                     if (uri != null) {
                                         viewModelScope.launch {
-                                            previewManager.refreshPreview(projectId, uri)
+                                            try { previewManager.refreshPreview(projectId, uri) } catch (_: Throwable) { }
                                         }
                                     }
                                 }
@@ -172,8 +172,12 @@ class WorkspaceViewModel(
     fun startPreview() {
         val uri = _project.value?.folderUri ?: return
         viewModelScope.launch {
-            previewManager.startPreview(projectId, uri)
-                .onFailure { _error.value = it.message ?: "preview failed" }
+            try {
+                previewManager.startPreview(projectId, uri)
+                    .onFailure { _error.value = it.message ?: "preview failed" }
+            } catch (t: Throwable) {
+                _error.value = t.message ?: "preview failed"
+            }
         }
     }
 
@@ -184,7 +188,7 @@ class WorkspaceViewModel(
     fun refreshPreview() {
         val uri = _project.value?.folderUri ?: return
         viewModelScope.launch {
-            previewManager.refreshPreview(projectId, uri)
+            try { previewManager.refreshPreview(projectId, uri) } catch (_: Throwable) { }
         }
     }
 
