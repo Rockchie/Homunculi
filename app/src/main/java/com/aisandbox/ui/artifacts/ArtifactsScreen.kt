@@ -31,10 +31,9 @@ data class ArtifactItem(
     val displayName: String,
     val sizeLabel: String,
     val isHtml: Boolean,
-    val isText: Boolean,
 )
 
-private val SKIP_DIRS = setOf("node_modules", ".git", ".idea", "__MACOSX", "src")
+private val SKIP_DIRS = setOf("node_modules", ".git", ".idea", "__MACOSX")
 
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
@@ -139,7 +138,15 @@ fun ArtifactsScreen(
             }
             items.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No artifacts yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No artifacts yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Built HTML pages and ZIPs will appear here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             else -> {
@@ -151,9 +158,7 @@ fun ArtifactsScreen(
                     items(items, key = { it.entry.relativePath }) { item ->
                         ArtifactCard(
                             item = item,
-                            onOpenHtml = {
-                                openHtmlPath = item.entry.relativePath
-                            },
+                            onOpenHtml = { openHtmlPath = item.entry.relativePath },
                             onSave = {
                                 pendingDownloadPath = item.entry.relativePath
                                 saveLauncher.launch(item.entry.name)
@@ -196,9 +201,7 @@ private fun ArtifactCard(
                         when (item.kind) {
                             "HTML" -> "🌐"
                             "ZIP" -> "🗜"
-                            "MD", "TXT" -> "📄"
-                            "PNG", "JPG", "JPEG", "SVG" -> "🖼"
-                            else -> "📁"
+                            else -> "📄"
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
@@ -256,7 +259,7 @@ private suspend fun scanArtifacts(container: AppContainer, folderUri: Uri): List
         }
         walk("", 0)
 
-        val allowed = setOf("html", "htm", "zip", "md", "txt", "png", "jpg", "jpeg", "svg", "json")
+        val allowed = setOf("html", "htm", "zip")
         all.filter { e ->
             val ext = e.name.substringAfterLast('.', "").lowercase()
             ext in allowed
@@ -274,9 +277,7 @@ private suspend fun scanArtifacts(container: AppContainer, folderUri: Uri): List
                 }
                 val category = when (ext) {
                     "html", "htm" -> "Code"
-                    "md", "txt" -> "Document"
                     "zip" -> "Archive"
-                    "png", "jpg", "jpeg", "svg" -> "Image"
                     else -> "File"
                 }
                 val displayName = if (ext == "html" || ext == "htm") e.name.removeSuffix(".$ext") else e.name
@@ -287,7 +288,6 @@ private suspend fun scanArtifacts(container: AppContainer, folderUri: Uri): List
                     displayName = displayName,
                     sizeLabel = formatSize(e.sizeBytes),
                     isHtml = ext == "html" || ext == "htm",
-                    isText = ext in setOf("md", "txt", "json", "html", "htm"),
                 )
             }
     }
