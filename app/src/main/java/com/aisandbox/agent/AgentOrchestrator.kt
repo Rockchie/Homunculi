@@ -78,6 +78,23 @@ class AgentOrchestrator(
         run(threadId, onEvent)
     }
 
+    private suspend fun injectAuto(threadId: String, taskId: String, message: String) {
+        db.messageDao().insert(
+            MessageEntity(
+                id = UUID.randomUUID().toString(),
+                threadId = threadId,
+                role = "user",
+                content = "[auto] $message",
+                toolCallId = null,
+                toolCallsJson = null,
+                parentMessageId = null,
+                taskId = taskId,
+                seq = db.messageDao().nextSeq(threadId),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
     suspend fun run(
         threadId: String,
         onEvent: suspend (OrchestratorEvent) -> Unit = {},
@@ -106,13 +123,32 @@ class AgentOrchestrator(
         db.threadDao().updateStatus(threadId, ThreadStatus.RUNNING)
 
         try {
-            var turns = 0
+            var turnsInBatch = 0
+            var totalTurns = 0
+            var batch = 0
             var finished = false
-            while (!finished && turns < agent.maxTurns) {
+            var textOnlyTurns = 0
+            val maxBatches = 5
+            val turnsPerBatch = agent.maxTurns.coerceAtLeast(10)
+
+            while (!finished && batch < maxBatches) {
                 currentCoroutineContext().ensureActive()
-                turns++
-                setRunState(threadId, RunState(threadId, taskId, true, turns, null))
-                onEvent(OrchestratorEvent.TurnStarted(turns))
+
+                if (turnsInBatch >= turnsPerBatch) {
+                    batch++
+                    turnsInBatch = 0
+                    if (batch >= maxBatches) break
+                    injectAuto(
+                        threadId, taskId,
+                        "You've reached this run's turn budget. Continue the task."
+                    )
+                    continue
+                }
+
+                turnsInBatch++
+                totalTurns++
+                setRunState(threadId, RunState(threadId, taskId, true, totalTurns, null))
+                onEvent(OrchestratorEvent.TurnStarted(totalTurns))
 
                 val messages = buildMessageList(threadId, project, agent, grantedCapabilities)
                 val toolSchemas = tools.schemasFor(grantedCapabilities)
@@ -169,9 +205,32 @@ class AgentOrchestrator(
                 } else null
 
                 if (normalizedCalls.isEmpty()) {
-                    finished = true
+                    textOnlyTurns++
+                    val body = assistantContent ?: ""
+                    val asksQuestion = body.trimEnd().endsWith("?")
+                    val looksDone = Regex(
+                        "\\b(done|complete|finished|all set|that's it)\\b",
+                        RegexOption.IGNORE_CASE,
+                    ).containsMatchIn(body)
+                    val wantsContinue = Regex(
+                        "\\b(continue|next|then|let me|I'll|I will|now |step )\\b",
+                        RegexOption.IGNORE_CASE,
+                    ).containsMatchIn(body)
+
+                    val treatAsComplete =
+                        asksQuestion || (looksDone && !wantsContinue) || textOnlyTurns >= 3
+
+                    if (treatAsComplete) {
+                        finished = true
+                        continue
+                    }
+                    injectAuto(
+                        threadId, taskId,
+                        "Continue. If more work remains, call the next tool. If the task is complete, call core_finish_task."
+                    )
                     continue
                 }
+                textOnlyTurns = 0
 
                 for (tc in normalizedCalls) {
                     currentCoroutineContext().ensureActive()
@@ -195,12 +254,14 @@ class AgentOrchestrator(
                     if (tc.name == "core.finish_task" && result.isSuccess) {
                         db.threadDao().updateReport(threadId, truncate(result.asText(), 20_000))
                         finished = true
+                        break
                     }
                 }
             }
-            db.threadDao().updateStatus(threadId, ThreadStatus.DONE)
-            setRunState(threadId, RunState(threadId, taskId, false, turns, null))
-            onEvent(OrchestratorEvent.Completed(turns))
+            val finalStatus = if (finished) ThreadStatus.DONE else ThreadStatus.WAITING_ON_YOU
+            db.threadDao().updateStatus(threadId, finalStatus)
+            setRunState(threadId, RunState(threadId, taskId, false, totalTurns, null))
+            onEvent(OrchestratorEvent.Completed(totalTurns))
         } catch (c: CancellationException) {
             db.threadDao().updateStatus(threadId, ThreadStatus.CANCELLED)
             setRunState(threadId, RunState(threadId, taskId, false, 0, "cancelled"))
@@ -288,6 +349,12 @@ class AgentOrchestrator(
             appendLine("Prefer using tools over describing what you would do.")
             appendLine("Tool names in calls MUST use underscores, not dots (e.g. core_unzip, core_read_file, core_list_files).")
             appendLine()
+            appendLine("# Autonomy")
+            appendLine("- Work autonomously. Do not stop between steps to ask \"should I continue?\" — just continue.")
+            appendLine("- Only stop by calling core_finish_task (task complete) or by asking a specific question the user must answer. If asking, do NOT call core_finish_task.")
+            appendLine("- If a file is too large for one message, call core_append_file repeatedly in the same run (~5,000 chars per call is safe).")
+            appendLine("- The app may nudge you with \"[auto] Continue.\" if you paused without finishing — pick up where you left off or call core_finish_task.")
+            appendLine()
             appendLine("# How to handle large files")
             appendLine("- core_read_file returns a chunk by default (20K chars). For larger files, call it repeatedly with offset=20000, offset=40000, etc. The response tells you the total length.")
             appendLine("- core_search_files finds text without reading whole files. Search first, then read the hits.")
@@ -356,18 +423,12 @@ class AgentOrchestrator(
             )
         }
 
-        // Rebuild strictly valid tool-call sequence:
-        // - Assistant with toolCalls is immediately followed by exactly one TOOL per call.
-        // - Missing results get a synthetic error TOOL message.
-        // - Orphan TOOL messages are dropped.
-        // - Duplicate/blank tool_call IDs are repaired.
         val sanitized = ArrayList<ChatMessage>(raw.size)
         var i = 0
         while (i < raw.size) {
             val m = raw[i]
             when (m.role) {
                 ChatMessage.Role.TOOL -> {
-                    // Orphan tool message (no preceding assistant tool_calls) — drop.
                     i++
                 }
                 ChatMessage.Role.ASSISTANT -> {
@@ -383,7 +444,6 @@ class AgentOrchestrator(
                             tc.copy(id = fixedId)
                         }
 
-                        // Collect contiguous TOOL messages immediately after this assistant message.
                         val followingTools = mutableListOf<ChatMessage>()
                         var j = i + 1
                         while (j < raw.size && raw[j].role == ChatMessage.Role.TOOL) {
