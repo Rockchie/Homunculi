@@ -54,6 +54,8 @@ class AgentOrchestrator(
     private fun truncate(s: String, max: Int): String =
         if (s.length <= max) s else s.take(max) + "\n... [truncated]"
 
+    private fun apiToolName(id: String): String = id.replace('.', '_')
+
     suspend fun submitUserMessage(
         threadId: String,
         text: String,
@@ -276,19 +278,25 @@ class AgentOrchestrator(
         val prefs = db.userPreferenceDao().getAll()
         val visibleTools = tools.visibleTo(grantedCapabilities)
 
+        val toolListText = visibleTools.joinToString("\n") { t ->
+            val name = apiToolName(t.id)
+            "- $name: ${t.description}"
+        }
+
         val systemPrompt = buildString {
             appendLine("You are working inside an Android AI harness called Homunculi.")
             appendLine("You have tools that operate inside the user's granted project folder.")
             appendLine("Prefer using tools over describing what you would do.")
+            appendLine("Tool names in calls MUST use underscores, not dots (e.g. core_unzip, core_read_file, core_list_files).")
             appendLine()
             appendLine("# How to handle large files")
-            appendLine("- `core.read_file` returns a chunk by default (20K chars). For larger files, call it repeatedly with `offset=20000`, `offset=40000`, etc. The response tells you the total length.")
-            appendLine("- `core.search_files` finds text without reading whole files. Use this before reading: search first, read the hits.")
-            appendLine("- `core.list_files` with `recursive=true` shows the full project tree.")
-            appendLine("- Never `read_file` on binary files (`.zip`, `.png`, `.jpg`, `.glb`, `.gltf`, `.wasm`). Read refuses binary — use `core.unzip` on ZIPs.")
+            appendLine("- core_read_file returns a chunk by default (20K chars). For larger files, call it repeatedly with offset=20000, offset=40000, etc. The response tells you the total length.")
+            appendLine("- core_search_files finds text without reading whole files. Search first, then read the hits.")
+            appendLine("- core_list_files with recursive=true shows the full project tree.")
+            appendLine("- Never call core_read_file on binary files (.zip, .png, .jpg, .glb, .gltf, .wasm). It refuses binary. Use core_unzip on ZIP archives.")
             appendLine()
             appendLine("# Working with archives")
-            appendLine("If the user gives you a ZIP: (1) `core.unzip(path)` to extract it. (2) `core.list_files(path=..., recursive=true)` to see structure. (3) Read the README/handoff file first (usually small, single read). (4) Read source files one at a time — chunk large ones with offset/limit. Never read the archive itself.")
+            appendLine("If the user gives you a ZIP: (1) call core_unzip with its path. (2) call core_list_files with recursive=true on the extracted folder. (3) read the README/handoff file first. (4) read source files one at a time; chunk large ones with offset/limit. Never read the archive itself.")
             appendLine()
             appendLine("# Three.js")
             appendLine("Use ES modules from CDN:")
@@ -298,9 +306,9 @@ class AgentOrchestrator(
             appendLine("Always size the renderer to window.innerWidth/innerHeight and update on resize.")
             appendLine()
             appendLine("# Finishing")
-            appendLine("When done, call `core.finish_task` with a concise report.")
+            appendLine("When done, call core_finish_task with a concise report.")
             appendLine("Keep the final user-facing reply to 1–3 sentences. Don't narrate intermediate steps.")
-            appendLine("After writing a web app or game, call `core.run_preview` so the user sees it.")
+            appendLine("After writing a web app or game, call core_run_preview so the user sees it.")
             appendLine()
             if (project.instructions.isNotBlank()) {
                 appendLine("# Project instructions")
@@ -322,8 +330,8 @@ class AgentOrchestrator(
                 prefs.forEach { appendLine("- ${it.key}: ${it.value}") }
                 appendLine()
             }
-            appendLine("# Available tools")
-            visibleTools.forEach { appendLine("- ${it.id}: ${it.description}") }
+            appendLine("# Available tools (call these exact underscore names)")
+            appendLine(toolListText)
         }
 
         val rawMessages = mutableListOf(ChatMessage(ChatMessage.Role.SYSTEM, systemPrompt))
