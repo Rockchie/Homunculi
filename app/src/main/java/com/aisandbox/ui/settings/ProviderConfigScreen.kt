@@ -102,7 +102,7 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
                         )
                         Text("Model: ${a.model}", style = MaterialTheme.typography.bodySmall)
                         Text(
-                            "Max turns: ${a.maxTurns}",
+                            "Max turns per batch: ${a.maxTurns} (up to 5 batches per run)",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -189,7 +189,7 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
                                         temperature = null,
                                         allowedCapabilitiesJson = """["project.files.read","project.files.write","project.files.delete","preview.control","preview.read","preferences.write"]""",
                                         contextLimit = null,
-                                        maxTurns = 20,
+                                        maxTurns = 80,
                                         isDefault = !hasDefault,
                                         createdAt = System.currentTimeMillis(),
                                     )
@@ -235,7 +235,7 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
         var systemPrompt by remember(existing?.id) {
             mutableStateOf(existing?.systemPrompt ?: "You are a helpful coding assistant working in an Android IDE.")
         }
-        var maxTurns by remember(existing?.id) { mutableStateOf((existing?.maxTurns ?: 20).toString()) }
+        var maxTurns by remember(existing?.id) { mutableStateOf((existing?.maxTurns ?: 80).toString()) }
         var isDefault by remember(existing?.id) { mutableStateOf(existing?.isDefault ?: false) }
         var providerIndex by remember(existing?.id) {
             mutableIntStateOf(
@@ -279,7 +279,9 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
                     OutlinedTextField(
                         value = maxTurns,
                         onValueChange = { maxTurns = it.filter { c -> c.isDigit() } },
-                        label = { Text("Max turns") }, singleLine = true,
+                        label = { Text("Max turns per batch") },
+                        supportingText = { Text("Auto-continues up to 5 batches (max 5× turns)") },
+                        singleLine = true,
                     )
                     Row {
                         Checkbox(checked = isDefault, onCheckedChange = { isDefault = it })
@@ -293,10 +295,8 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
                     onClick = {
                         scope.launch {
                             val chosenProvider = providers[providerIndex]
-                            val turns = maxTurns.toIntOrNull()?.coerceIn(1, 100) ?: 20
+                            val turns = maxTurns.toIntOrNull()?.coerceIn(1, 500) ?: 80
                             if (isDefault) {
-                                val all = container.database.agentDao().observeAll()
-                                // clear default flag on all agents
                                 val snapshot = agents
                                 snapshot.forEach { a ->
                                     if (a.isDefault) container.database.agentDao().insert(a.copy(isDefault = false))
