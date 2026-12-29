@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.di.AppContainer
+import com.aisandbox.ui.artifacts.ArtifactsScreen
 import com.aisandbox.ui.projects.ProjectListViewModel
 import com.aisandbox.ui.settings.ProviderConfigScreen
 import com.aisandbox.ui.shell.VerticalResizeHandle
@@ -53,8 +54,9 @@ fun AppNav(container: AppContainer) {
     var fullscreen by remember { mutableStateOf(false) }
     var chatVisible by remember { mutableStateOf(false) }
 
+    val activeProject = projects.firstOrNull { it.id == activeProjectId }
+
     if (fullscreen && activeProjectId != null) {
-        // Fullscreen preview: no rail, no sidebar; only the preview + exit button
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             WorkspaceScreen(
                 projectId = activeProjectId!!,
@@ -69,7 +71,6 @@ fun AppNav(container: AppContainer) {
         }
     } else {
         Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            // Persistent left icon rail — inset from status bar + nav bar
             Surface(
                 modifier = Modifier.fillMaxHeight().width(56.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -124,7 +125,6 @@ fun AppNav(container: AppContainer) {
                 }
             }
 
-            // Project list sidebar (Projects and Chat sections)
             if (sidebarVisible && (section == RailSection.PROJECTS || section == RailSection.CHAT)) {
                 Box(Modifier.fillMaxHeight().width(sidebarWidthDp.dp)) {
                     Surface(
@@ -208,7 +208,6 @@ fun AppNav(container: AppContainer) {
                 }
             }
 
-            // Main content
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (section) {
                     RailSection.SETTINGS -> ProviderConfigScreen(
@@ -217,25 +216,12 @@ fun AppNav(container: AppContainer) {
                     )
 
                     RailSection.ARTIFACTS -> {
-                        val pid = activeProjectId
-                        if (pid == null) {
+                        if (activeProject != null) {
+                            ArtifactsScreen(project = activeProject, container = container)
+                        } else {
                             EmptyWorkspace(
                                 onSelectProject = { activeProjectId = it },
                                 onNewProject = { showNewProjectDialog = true },
-                            )
-                        } else {
-                            WorkspaceScreen(
-                                projectId = pid,
-                                onBack = {
-                                    section = RailSection.PROJECTS
-                                    if (isWide) sidebarVisible = true
-                                },
-                                container = container,
-                                paneMode = WorkspacePaneMode.PREVIEW_ONLY,
-                                chatOpen = chatVisible,
-                                onToggleChat = { chatVisible = !chatVisible },
-                                onToggleFullscreen = { fullscreen = true },
-                                fullscreen = false,
                             )
                         }
                     }
