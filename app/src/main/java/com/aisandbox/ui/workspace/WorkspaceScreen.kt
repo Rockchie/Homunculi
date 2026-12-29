@@ -49,6 +49,7 @@ fun WorkspaceScreen(
                     safBroker = container.safBroker,
                     previewManager = container.previewManager,
                     db = container.database,
+                    appContext = container.appContext,
                 ) as T
             }
         },
