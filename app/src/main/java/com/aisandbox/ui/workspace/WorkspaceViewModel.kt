@@ -16,6 +16,7 @@ import com.aisandbox.data.db.ThreadEntity
 import com.aisandbox.fs.SafBroker
 import com.aisandbox.preview.PreviewManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,8 @@ class WorkspaceViewModel(
 
     private val _localRunning = MutableStateFlow(false)
 
+    private var currentJob: Job? = null
+
     val messages: StateFlow<List<MessageEntity>> = _thread
         .flatMapLatest { t ->
             if (t == null) flowOf(emptyList())
@@ -80,9 +83,7 @@ class WorkspaceViewModel(
         viewModelScope.launch {
             val p = projects.getById(projectId)
             _project.value = p
-            if (p != null) {
-                _thread.value = threads.getById(p.rootThreadId)
-            }
+            if (p != null) _thread.value = threads.getById(p.rootThreadId)
         }
     }
 
@@ -103,7 +104,7 @@ class WorkspaceViewModel(
         val t = _thread.value ?: return
         if (isRunning.value) return
         _error.value = null
-        viewModelScope.launch {
+        currentJob = viewModelScope.launch {
             val defaultAgent = db.agentDao().getDefault()
             if (defaultAgent == null) {
                 _error.value = "No agent configured. Open Settings and add a provider first."
@@ -125,6 +126,7 @@ class WorkspaceViewModel(
                                     "core.create_directory",
                                     "core.delete_file",
                                     "core.unzip",
+                                    "core.append_file",
                                 )
                                 if (isFileMutation && previewManager.sessions.value[projectId] != null) {
                                     val uri = _project.value?.folderUri
@@ -148,13 +150,21 @@ class WorkspaceViewModel(
                     }
                 }
             } catch (t: Throwable) {
-                _error.value = t.message ?: "run failed"
+                if (t !is kotlinx.coroutines.CancellationException) {
+                    _error.value = t.message ?: "run failed"
+                }
                 _pendingTool.value = null
             } finally {
                 _localRunning.value = false
                 WorkSessionService.stop(appContext)
             }
         }
+    }
+
+    fun stop() {
+        currentJob?.cancel()
+        currentJob = null
+        _pendingTool.value = null
     }
 
     fun clearError() { _error.value = null }
