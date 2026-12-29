@@ -1,21 +1,27 @@
 package com.aisandbox.ui.workspace
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
+import design.forge.forgeColors
 
 @Composable
 fun ChatPane(
@@ -24,6 +30,7 @@ fun ChatPane(
     onBack: (() -> Unit)? = null,
     onGrantFolder: (() -> Unit)? = null,
 ) {
+    val c = forgeColors
     val messages by vm.messages.collectAsState()
     val isRunning by vm.isRunning.collectAsState()
     val pendingTool by vm.pendingTool.collectAsState()
@@ -49,54 +56,68 @@ fun ChatPane(
         if (target > 0) listState.animateScrollToItem(target - 1)
     }
 
-    Column(modifier.fillMaxSize()) {
-        PaneHeader(
-            title = project?.name ?: "Conversation",
-            subtitle = if (isRunning) "Working…" else "Ready",
-            onBack = onBack,
-            actions = {
-                if (project?.folderUri == null && onGrantFolder != null) {
-                    TextButton(onClick = onGrantFolder) { Text("Grant") }
+    Column(modifier.fillMaxSize().background(c.surfacePage)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = c.text)
                 }
-                TextButton(onClick = { showTools = !showTools }) {
-                    Text(if (showTools) "Hide tools" else "Show tools")
-                }
-            },
-        )
-        HorizontalDivider()
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(
+                    project?.name ?: "Conversation",
+                    style = MaterialTheme.typography.title,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (isRunning) "Working…" else "Ready",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted,
+                )
+            }
+            if (project?.folderUri == null && onGrantFolder != null) {
+                TextButton(onClick = onGrantFolder) { Text("Grant", color = c.text) }
+            }
+            TextButton(onClick = { showTools = !showTools }) {
+                Text(if (showTools) "Hide tools" else "Tools", color = c.textMuted)
+            }
+        }
+        HorizontalDivider(color = c.border)
 
         error?.let { msg ->
             Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
+                color = c.dangerSoft,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
-                shape = RoundedCornerShape(10.dp),
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         msg,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        color = c.dangerText,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                         maxLines = 6,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(onClick = vm::clearError) { Text("Dismiss") }
+                    TextButton(onClick = vm::clearError) { Text("Dismiss", color = c.dangerText) }
                 }
             }
         }
 
         if (visibleMessages.isEmpty() && !isRunning) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp),
-                ) {
-                    Text("No messages yet", style = MaterialTheme.typography.titleMedium)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                    Text("No messages yet", style = MaterialTheme.typography.title, color = c.text)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Ask the agent to create a project or edit files.",
+                        "Ask the agent to build something.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = c.textMuted,
                     )
                 }
             }
@@ -105,21 +126,22 @@ fun ChatPane(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(visibleMessages, key = { it.id }) { msg -> MessageBubble(msg) }
+                items(visibleMessages, key = { it.id }) { msg -> ForgeMessageBubble(msg) }
                 if (isRunning) {
                     item(key = "running") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(4.dp),
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = c.text,
+                            )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 pendingTool?.let { "Running $it" } ?: "Thinking…",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = c.textMuted,
                             )
                         }
                     }
@@ -127,107 +149,113 @@ fun ChatPane(
             }
         }
 
-        HorizontalDivider()
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(10.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message agent…") },
-                    enabled = !isRunning,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                if (isRunning) {
-                    Button(
-                        onClick = vm::stop,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                        ),
-                    ) { Text("Stop") }
-                } else {
-                    Button(
-                        onClick = {
-                            if (input.isNotBlank()) {
-                                vm.send(input.trim())
-                                input = ""
-                            }
-                        },
-                        enabled = input.isNotBlank(),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                    ) { Text("Send") }
-                }
+        HorizontalDivider(color = c.border)
+        Row(
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(10.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Message agent…", color = c.textSubtle) },
+                enabled = !isRunning,
+                maxLines = 5,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = c.surfaceSunken,
+                    unfocusedContainerColor = c.surfaceSunken,
+                    focusedBorderColor = c.text,
+                    unfocusedBorderColor = c.borderStrong,
+                    focusedTextColor = c.text,
+                    unfocusedTextColor = c.text,
+                    cursorColor = c.text,
+                ),
+            )
+            Spacer(Modifier.width(8.dp))
+            if (isRunning) {
+                FilledTonalButton(
+                    onClick = vm::stop,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = c.danger,
+                        contentColor = c.onDanger,
+                    ),
+                ) { Icon(Icons.Rounded.Stop, contentDescription = "Stop") }
+            } else {
+                Button(
+                    onClick = {
+                        if (input.isNotBlank()) {
+                            vm.send(input.trim())
+                            input = ""
+                        }
+                    },
+                    enabled = input.isNotBlank(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.primary,
+                        contentColor = c.onPrimary,
+                    ),
+                ) { Icon(Icons.Rounded.Send, contentDescription = "Send") }
             }
         }
     }
 }
 
 @Composable
-private fun MessageBubble(msg: MessageEntity) {
+private fun ForgeMessageBubble(msg: MessageEntity) {
+    val c = forgeColors
     val isUser = msg.role == "user"
     val isTool = msg.role == "tool"
-    val alignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
     val clipboard = LocalClipboardManager.current
 
-    Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
+    Box(
+        Modifier.fillMaxWidth(),
+        contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
         Surface(
             color = when {
-                isUser -> MaterialTheme.colorScheme.primaryContainer
-                isTool -> MaterialTheme.colorScheme.surfaceVariant
-                else -> MaterialTheme.colorScheme.secondaryContainer
+                isUser -> c.primarySoft
+                isTool -> c.surfaceSunken
+                else -> c.surface
             },
             shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isUser) 16.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 16.dp,
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (isUser) 20.dp else 4.dp,
+                bottomEnd = if (isUser) 4.dp else 20.dp,
             ),
             modifier = Modifier.widthIn(max = 460.dp),
         ) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (isTool) {
                         Text(
-                            "tool · ${msg.toolCallId ?: ""}",
+                            "tool",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = c.textMuted,
                             modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     } else if (!isUser) {
                         Text(
                             "homunculus",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = c.textMuted,
                             modifier = Modifier.weight(1f),
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    TextButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(msg.content ?: ""))
-                        },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.height(26.dp),
+                    IconButton(
+                        onClick = { clipboard.setText(AnnotatedString(msg.content ?: "")) },
+                        modifier = Modifier.size(28.dp),
                     ) {
-                        Text("Copy", style = MaterialTheme.typography.labelSmall)
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
                 val raw = msg.content?.takeIf { it.isNotBlank() }
@@ -240,8 +268,9 @@ private fun MessageBubble(msg: MessageEntity) {
                         style = if (isTool) {
                             MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                         } else {
-                            MaterialTheme.typography.bodyMedium
+                            MaterialTheme.typography.body
                         },
+                        color = c.text,
                     )
                 }
             }
