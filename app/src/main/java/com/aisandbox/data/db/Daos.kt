@@ -36,19 +36,15 @@ interface MessageDao {
         "SELECT id, threadId, role, substr(content, 1, 8000) AS content, " +
         "toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, " +
         "parentMessageId, taskId, seq, createdAt " +
-        "FROM messages WHERE threadId = :threadId " +
-        "AND (content IS NULL OR length(CAST(content AS BLOB)) < 100000) " +
-        "ORDER BY seq ASC"
+        "FROM messages WHERE threadId = :threadId ORDER BY seq ASC"
     )
     fun observeByThread(threadId: String): Flow<List<MessageEntity>>
 
     @Query(
-        "SELECT id, threadId, role, substr(content, 1, 120000) AS content, " +
+        "SELECT id, threadId, role, substr(content, 1, 100000) AS content, " +
         "toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, " +
         "parentMessageId, taskId, seq, createdAt " +
-        "FROM messages WHERE threadId = :threadId " +
-        "AND (content IS NULL OR length(CAST(content AS BLOB)) < 500000) " +
-        "ORDER BY seq ASC"
+        "FROM messages WHERE threadId = :threadId ORDER BY seq ASC"
     )
     suspend fun getByThread(threadId: String): List<MessageEntity>
 
@@ -57,10 +53,10 @@ interface MessageDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(message: MessageEntity)
 
-    @Query("DELETE FROM messages WHERE content IS NOT NULL AND length(CAST(content AS BLOB)) > 100000")
+    @Query("DELETE FROM messages WHERE content IS NOT NULL AND length(content) > 500000")
     suspend fun deleteOversizedMessages()
 
-    @Query("UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(CAST(toolCallsJson AS BLOB)) > 100000")
+    @Query("UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(toolCallsJson) > 200000")
     suspend fun clearHugeToolCalls()
 
     @Query("DELETE FROM messages WHERE role = 'tool' AND parentMessageId IN (SELECT id FROM messages WHERE role = 'assistant' AND toolCallsJson IS NULL)")
