@@ -10,17 +10,36 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class RunPreviewTool : Tool {
     override val id = "core.run_preview"
-    override val version = "1.0"
-    override val description = "Start the preview server. Mirrors project files, serves on localhost, WebView loads it."
+    override val version = "1.1"
+    override val description = "Start the preview server. Auto-detects an entry index.html (root, dist, build, etc.) if entry is omitted. If the root has no index.html, the preview shows a directory listing. Pass entry (e.g. 'build/index.html') to load a specific file."
     override val capability = Capability.PREVIEW_CONTROL
-    override val parametersJson = """{"type":"object","properties":{}}"""
+    override val parametersJson = """{"type":"object","properties":{"entry":{"type":"string","description":"Optional relative path to the HTML file to load (e.g. dist/index.html)"}}}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        return ctx.previewManager.startPreview(ctx.projectId, uri.toString()).fold(
+        val entry = args["entry"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        return ctx.previewManager.startPreview(ctx.projectId, uri.toString(), entry).fold(
             onSuccess = { url -> ToolResult.Success("preview running at $url — WebView will load it", mapOf("url" to url)) },
             onFailure = { ToolResult.Error("preview start failed: ${it.message}") },
         )
+    }
+}
+
+class SetPreviewEntryTool : Tool {
+    override val id = "core.set_preview_entry"
+    override val version = "1.0"
+    override val description = "Point the running preview at a specific HTML file inside the project (e.g. 'build/index.html'). Use this if the game entry is in a subfolder and auto-detection didn't pick it."
+    override val capability = Capability.PREVIEW_CONTROL
+    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+        val path = args["path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: return ToolResult.Error("missing path")
+        return if (ctx.previewManager.setEntry(ctx.projectId, path)) {
+            ToolResult.Success("preview entry set to $path")
+        } else {
+            ToolResult.Error("could not set entry: file not found or preview not running")
+        }
     }
 }
 
@@ -40,7 +59,7 @@ class StopPreviewTool : Tool {
 class RefreshPreviewTool : Tool {
     override val id = "core.refresh_preview"
     override val version = "1.0"
-    override val description = "Re-sync project files into the preview mirror and reload the WebView."
+    override val description = "Re-sync project files into the preview mirror and reload the WebView. Re-detects the entry index.html if the old one disappeared."
     override val capability = Capability.PREVIEW_CONTROL
     override val parametersJson = """{"type":"object","properties":{}}"""
 
