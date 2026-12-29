@@ -85,6 +85,24 @@ fun PreviewPane(
     }
 }
 
+/** Mounted when the chat-only view is active so the WebView loads and logs while offscreen. */
+@Composable
+fun HiddenPreviewHost(
+    session: PreviewManager.PreviewSession?,
+    onConsoleLog: (String) -> Unit,
+) {
+    if (session == null) return
+    Box(Modifier.size(1.dp)) {
+        key("hidden-${session.projectId}") {
+            PreviewWebView(
+                session = session,
+                onConsoleLog = onConsoleLog,
+                modifier = Modifier.size(1.dp),
+            )
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun PreviewWebView(
@@ -107,6 +125,7 @@ private fun PreviewWebView(
             }
         },
         factory = { context ->
+            currentOnConsoleLog("[webview] creating for ${session.url}")
             WebView(context).apply {
                 WebView.setWebContentsDebuggingEnabled(true)
                 setBackgroundColor(Color.BLACK)
@@ -138,10 +157,15 @@ private fun PreviewWebView(
                 }
 
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        currentOnConsoleLog("[nav] starting $url")
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         currentOnConsoleLog("[nav] loaded $url")
                         view?.evaluateJavascript(CONSOLE_PATCH_JS, null)
                     }
+
                     override fun onReceivedError(
                         view: WebView?,
                         request: android.webkit.WebResourceRequest?,
@@ -160,6 +184,7 @@ private fun PreviewWebView(
             if (session.reloadNonce != lastNonce) {
                 lastNonce = session.reloadNonce
                 view.clearCache(true)
+                currentOnConsoleLog("[webview] reloading ${session.url}")
                 view.loadUrl(session.url)
             }
         },
@@ -200,6 +225,7 @@ private fun ConsolePanel(
                         color = when {
                             line.contains("[error]") -> MaterialTheme.colorScheme.error
                             line.contains("[nav]") -> MaterialTheme.colorScheme.primary
+                            line.contains("[webview]") -> MaterialTheme.colorScheme.tertiary
                             else -> MaterialTheme.colorScheme.onSurface
                         },
                     )
