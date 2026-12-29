@@ -77,6 +77,8 @@ interface ProviderConfigDao {
 interface AgentDao {
     @Query("SELECT * FROM agents ORDER BY name ASC")
     fun observeAll(): Flow<List<AgentEntity>>
+    @Query("SELECT * FROM agents")
+    suspend fun getAllOnce(): List<AgentEntity>
     @Query("SELECT * FROM agents WHERE id = :id")
     suspend fun getById(id: String): AgentEntity?
     @Query("SELECT * FROM agents WHERE isDefault = 1 LIMIT 1")
