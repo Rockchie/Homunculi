@@ -17,50 +17,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aisandbox.preview.PreviewManager
-import com.aisandbox.ui.workspace.PaneHeader
 
 @Composable
 fun PreviewPane(
     session: PreviewManager.PreviewSession?,
     hasFolder: Boolean,
     consoleLogs: List<String>,
+    showConsole: Boolean,
     onConsoleLog: (String) -> Unit,
     onStart: () -> Unit,
-    onRefresh: () -> Unit,
-    onStop: () -> Unit,
-    onClearLogs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showConsole by remember { mutableStateOf(false) }
-
     Column(modifier.fillMaxSize()) {
-        PaneHeader(
-            title = "Preview",
-            subtitle = session?.url ?: if (hasFolder) "Not running" else "Grant a folder first",
-            actions = {
-                if (session != null) {
-                    TextButton(onClick = { showConsole = !showConsole }) {
-                        Text(if (showConsole) "Hide console" else "Console (${consoleLogs.size})")
-                    }
-                    TextButton(onClick = onRefresh) { Text("↻") }
-                    TextButton(onClick = onStop) { Text("■") }
-                } else if (hasFolder) {
-                    TextButton(onClick = onStart) { Text("▶ Start") }
-                }
-            },
-        )
-        HorizontalDivider()
-
         if (session == null) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(24.dp),
@@ -68,7 +44,7 @@ fun PreviewPane(
                     Text("No active preview", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (hasFolder) "Start preview to run index.html from the granted folder."
+                        if (hasFolder) "Start preview to run the project."
                         else "Grant a project folder first.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -99,10 +75,9 @@ fun PreviewPane(
                 HorizontalDivider()
                 ConsolePanel(
                     logs = consoleLogs,
-                    onClear = onClearLogs,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.35f)
+                        .weight(0.4f)
                         .clipToBounds(),
                 )
             }
@@ -118,12 +93,22 @@ private fun PreviewWebView(
     modifier: Modifier = Modifier,
 ) {
     var lastNonce by remember(session.projectId) { mutableIntStateOf(session.reloadNonce) }
+    val viewHolder = remember(session.projectId) { arrayOfNulls<WebView>(1) }
+    val reloadedForSize = remember(session.projectId) { booleanArrayOf(false) }
     val currentOnConsoleLog by rememberUpdatedState(onConsoleLog)
 
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.onSizeChanged { size ->
+            if (!reloadedForSize[0] && size.width > 0 && size.height > 0) {
+                reloadedForSize[0] = true
+                viewHolder[0]?.post {
+                    viewHolder[0]?.loadUrl(session.url)
+                }
+            }
+        },
         factory = { context ->
             WebView(context).apply {
+                WebView.setWebContentsDebuggingEnabled(true)
                 setBackgroundColor(Color.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -165,10 +150,13 @@ private fun PreviewWebView(
                         currentOnConsoleLog("[error] ${request?.url} → ${error?.description}")
                     }
                 }
+
+                viewHolder[0] = this
                 loadUrl(session.url)
             }
         },
         update = { view ->
+            viewHolder[0] = view
             if (session.reloadNonce != lastNonce) {
                 lastNonce = session.reloadNonce
                 view.clearCache(true)
@@ -181,7 +169,6 @@ private fun PreviewWebView(
 @Composable
 private fun ConsolePanel(
     logs: List<String>,
-    onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -189,14 +176,6 @@ private fun ConsolePanel(
         if (logs.isNotEmpty()) listState.animateScrollToItem(logs.lastIndex)
     }
     Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Console", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClear) { Text("Clear") }
-        }
-        HorizontalDivider()
         if (logs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -208,7 +187,7 @@ private fun ConsolePanel(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(logs) { _, line ->
