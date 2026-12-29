@@ -3,15 +3,20 @@ package com.aisandbox.ui.artifacts
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.ProjectEntity
@@ -19,6 +24,7 @@ import com.aisandbox.di.AppContainer
 import com.aisandbox.fs.FileEntry
 import com.aisandbox.ui.workspace.WorkspacePaneMode
 import com.aisandbox.ui.workspace.WorkspaceScreen
+import design.forge.forgeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,7 +53,9 @@ private fun formatSize(bytes: Long): String = when {
 fun ArtifactsScreen(
     project: ProjectEntity,
     container: AppContainer,
+    onBack: (() -> Unit)? = null,
 ) {
+    val c = forgeColors
     var items by remember { mutableStateOf<List<ArtifactItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var openHtmlPath by remember { mutableStateOf<String?>(null) }
@@ -94,33 +102,51 @@ fun ArtifactsScreen(
         return
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(c.surfacePage)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Artifacts — ${project.name}",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TextButton(onClick = {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = c.text)
+                }
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(
+                    "Artifacts",
+                    style = MaterialTheme.typography.title,
+                    color = c.text,
+                )
+                Text(
+                    project.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = {
                 scope.launch {
                     loading = true
                     items = project.folderUri?.let { scanArtifacts(container, Uri.parse(it)) } ?: emptyList()
                     loading = false
                 }
-            }) { Text("↻") }
+            }) { Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = c.textMuted) }
         }
-        HorizontalDivider()
+        HorizontalDivider(color = c.border)
 
         statusMsg?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = c.textMuted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -128,23 +154,23 @@ fun ArtifactsScreen(
         when {
             project.folderUri == null -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Grant a folder first", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Grant a folder first", color = c.textMuted)
                 }
             }
             loading -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = c.text)
                 }
             }
             items.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No artifacts yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No artifacts yet", style = MaterialTheme.typography.title, color = c.text)
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "Built HTML pages and ZIPs will appear here.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = c.textMuted,
                         )
                     }
                 }
@@ -153,7 +179,7 @@ fun ArtifactsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(items, key = { it.entry.relativePath }) { item ->
                         ArtifactCard(
@@ -177,48 +203,44 @@ private fun ArtifactCard(
     onOpenHtml: () -> Unit,
     onSave: () -> Unit,
 ) {
-    Card(
+    val c = forgeColors
+    Surface(
         modifier = Modifier.fillMaxWidth().then(
             if (item.isHtml) Modifier.clickable { onOpenHtml() } else Modifier
         ),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = c.surface,
     ) {
-        Row(
-            Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                color = when (item.kind) {
-                    "HTML" -> MaterialTheme.colorScheme.tertiaryContainer
-                    "ZIP" -> MaterialTheme.colorScheme.secondaryContainer
-                    else -> MaterialTheme.colorScheme.surfaceVariant
-                },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(46.dp),
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .background(c.surfaceSunken, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        when (item.kind) {
-                            "HTML" -> "🌐"
-                            "ZIP" -> "🗜"
-                            else -> "📄"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
+                Icon(
+                    when (item.kind) {
+                        "HTML" -> Icons.Rounded.Web
+                        "ZIP" -> Icons.Rounded.FolderZip
+                        else -> Icons.Rounded.Description
+                    },
+                    contentDescription = null,
+                    tint = c.textMuted,
+                )
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     item.displayName,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.title,
+                    color = c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${item.category} · ${item.kind} · ${item.sizeLabel}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -226,7 +248,7 @@ private fun ArtifactCard(
                     Text(
                         item.entry.relativePath,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = c.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -234,9 +256,9 @@ private fun ArtifactCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (item.isHtml) {
-                    TextButton(onClick = onOpenHtml) { Text("Open") }
+                    TextButton(onClick = onOpenHtml) { Text("Open", color = c.text) }
                 }
-                TextButton(onClick = onSave) { Text("Save") }
+                TextButton(onClick = onSave) { Text("Save", color = c.textMuted) }
             }
         }
     }
