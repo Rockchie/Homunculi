@@ -87,7 +87,7 @@ public final class MessageDao_Impl implements MessageDao {
       @Override
       @NonNull
       public String createQuery() {
-        final String _query = "DELETE FROM messages WHERE content IS NOT NULL AND length(CAST(content AS BLOB)) > 100000";
+        final String _query = "DELETE FROM messages WHERE content IS NOT NULL AND length(content) > 500000";
         return _query;
       }
     };
@@ -95,7 +95,7 @@ public final class MessageDao_Impl implements MessageDao {
       @Override
       @NonNull
       public String createQuery() {
-        final String _query = "UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(CAST(toolCallsJson AS BLOB)) > 100000";
+        final String _query = "UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(toolCallsJson) > 200000";
         return _query;
       }
     };
@@ -198,7 +198,7 @@ public final class MessageDao_Impl implements MessageDao {
 
   @Override
   public Flow<List<MessageEntity>> observeByThread(final String threadId) {
-    final String _sql = "SELECT id, threadId, role, substr(content, 1, 8000) AS content, toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? AND (content IS NULL OR length(CAST(content AS BLOB)) < 100000) ORDER BY seq ASC";
+    final String _sql = "SELECT id, threadId, role, substr(content, 1, 8000) AS content, toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? ORDER BY seq ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, threadId);
@@ -280,7 +280,7 @@ public final class MessageDao_Impl implements MessageDao {
   @Override
   public Object getByThread(final String threadId,
       final Continuation<? super List<MessageEntity>> $completion) {
-    final String _sql = "SELECT id, threadId, role, substr(content, 1, 120000) AS content, toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? AND (content IS NULL OR length(CAST(content AS BLOB)) < 500000) ORDER BY seq ASC";
+    final String _sql = "SELECT id, threadId, role, substr(content, 1, 100000) AS content, toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? ORDER BY seq ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, threadId);
