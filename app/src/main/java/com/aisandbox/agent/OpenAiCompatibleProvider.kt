@@ -24,10 +24,8 @@ class OpenAiCompatibleProvider : AgentProvider {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** core.list_files -> core_list_files (DeepSeek allows only [a-zA-Z0-9_-]). */
     private fun toApiName(internalId: String) = internalId.replace('.', '_')
 
-    /** core_list_files -> core.list_files (replace only the FIRST underscore). */
     private fun toInternalName(apiName: String): String {
         val i = apiName.indexOf('_')
         return if (i < 0) apiName else apiName.substring(0, i) + "." + apiName.substring(i + 1)
@@ -52,11 +50,19 @@ class OpenAiCompatibleProvider : AgentProvider {
         val toolAccum = sortedMapOf<Int, MutableToolCall>()
 
         suspendCancellableCoroutine<Unit> { cont ->
+            var toolCallsEmitted = false
+
+            fun emitToolCallsIfNeeded() {
+                if (toolCallsEmitted) return
+                toolCallsEmitted = true
+                val calls = toolAccum.values.map { it.toToolCall() }
+                if (calls.isNotEmpty()) onEvent(ProviderEvent.ToolCallsComplete(calls))
+            }
+
             val listener = object : EventSourceListener() {
                 override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                     if (data == "[DONE]") {
-                        val calls = toolAccum.values.map { it.toToolCall() }
-                        if (calls.isNotEmpty()) onEvent(ProviderEvent.ToolCallsComplete(calls))
+                        emitToolCallsIfNeeded()
                         onEvent(ProviderEvent.Completed(null))
                         if (cont.isActive) cont.resume(Unit)
                         return
@@ -69,8 +75,7 @@ class OpenAiCompatibleProvider : AgentProvider {
                 }
 
                 override fun onClosed(eventSource: EventSource) {
-                    val calls = toolAccum.values.map { it.toToolCall() }
-                    if (calls.isNotEmpty()) onEvent(ProviderEvent.ToolCallsComplete(calls))
+                    emitToolCallsIfNeeded()
                     if (cont.isActive) cont.resume(Unit)
                 }
 
@@ -104,21 +109,29 @@ class OpenAiCompatibleProvider : AgentProvider {
                 messages.forEach { m ->
                     add(buildJsonObject {
                         put("role", m.role.name.lowercase())
-                        m.content?.let { put("content", it) }
-                        if (m.toolCallId != null) put("tool_call_id", m.toolCallId)
-                        if (m.toolCalls.isNotEmpty()) {
-                            put("tool_calls", buildJsonArray {
-                                m.toolCalls.forEach { tc ->
-                                    add(buildJsonObject {
-                                        put("id", tc.id)
-                                        put("type", "function")
-                                        put("function", buildJsonObject {
-                                            put("name", toApiName(tc.name))
-                                            put("arguments", tc.argumentsJson)
+                        if (m.role == ChatMessage.Role.TOOL) {
+                            put("content", m.content ?: "")
+                            m.toolCallId?.let { put("tool_call_id", it) }
+                        } else {
+                            if (m.role == ChatMessage.Role.ASSISTANT && m.toolCalls.isNotEmpty()) {
+                                put("content", m.content ?: "")
+                            } else if (m.content != null) {
+                                put("content", m.content)
+                            }
+                            if (m.toolCalls.isNotEmpty()) {
+                                put("tool_calls", buildJsonArray {
+                                    m.toolCalls.forEach { tc ->
+                                        add(buildJsonObject {
+                                            put("id", tc.id)
+                                            put("type", "function")
+                                            put("function", buildJsonObject {
+                                                put("name", toApiName(tc.name))
+                                                put("arguments", tc.argumentsJson)
+                                            })
                                         })
-                                    })
-                                }
-                            })
+                                    }
+                                })
+                            }
                         }
                     })
                 }
@@ -171,13 +184,9 @@ class OpenAiCompatibleProvider : AgentProvider {
         var name: String = ""
         var args: String = ""
         fun toToolCall(): ToolCall {
-            // Ensure every tool_call_id is unique — DeepSeek reuses ids across parallel calls.
-            val finalId = if (id.isBlank() || id in seenIds) {
-                "call_${UUID.randomUUID().toString().take(12)}"
-            } else {
-                id
+            val finalId = id.ifBlank {
+                "call_${UUID.randomUUID().toString().replace("-", "").take(16)}"
             }
-            seenIds += finalId
             return ToolCall(
                 id = finalId,
                 name = toInternalName(name),
@@ -185,8 +194,6 @@ class OpenAiCompatibleProvider : AgentProvider {
             )
         }
     }
-
-    private val seenIds = mutableSetOf<String>()
 
     override suspend fun listModels(config: ProviderConfig): List<String> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
