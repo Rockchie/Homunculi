@@ -44,6 +44,7 @@ class AppContainer(private val app: Application) {
             register(SpawnWorkerTool())
             register(RememberTool())
             register(RunPreviewTool())
+            register(SetPreviewEntryTool())
             register(StopPreviewTool())
             register(RefreshPreviewTool())
             register(GetConsoleLogsTool())
