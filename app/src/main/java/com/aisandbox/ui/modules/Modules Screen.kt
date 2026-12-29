@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -19,8 +21,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aisandbox.di.AppContainer
 import com.aisandbox.modules.InstalledModule
@@ -152,6 +157,10 @@ private fun ModuleHostScreen(
     val c = forgeColors
     var server by remember(module.manifest.id) { mutableStateOf<LocalWebServer?>(null) }
     var serverPort by remember(module.manifest.id) { mutableIntStateOf(0) }
+    var showLogs by remember(module.manifest.id) { mutableStateOf(false) }
+    var loadError by remember(module.manifest.id) { mutableStateOf<String?>(null) }
+    val logsMap by container.moduleLogStore.logs.collectAsState()
+    val logs = logsMap[module.manifest.id] ?: emptyList()
 
     DisposableEffect(module.manifest.id) {
         val srv = LocalWebServer(container.moduleRegistry.rootDir(), injectDiagnostics = false)
@@ -191,18 +200,57 @@ private fun ModuleHostScreen(
                     color = c.textMuted,
                 )
             }
+            TextButton(onClick = { showLogs = !showLogs }) {
+                Text(
+                    if (showLogs) "Hide logs (${logs.size})" else "Logs (${logs.size})",
+                    color = c.textMuted,
+                )
+            }
+            IconButton(onClick = { container.moduleLogStore.clear(module.manifest.id) }) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Clear logs", tint = c.textMuted)
+            }
         }
         HorizontalDivider(color = c.border)
-        if (serverPort == 0) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = c.text)
+
+        loadError?.let { msg ->
+            Surface(
+                color = c.dangerSoft,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Module failed to load: $msg",
+                        color = c.dangerText,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { loadError = null }) { Text("Dismiss", color = c.dangerText) }
+                }
             }
-        } else {
-            ModuleWebView(
-                url = "http://127.0.0.1:$serverPort/${module.manifest.id}/${module.manifest.entry}",
-                module = module,
-                container = container,
-                modifier = Modifier.fillMaxSize(),
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            if (serverPort == 0) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = c.text)
+                }
+            } else {
+                ModuleWebView(
+                    url = "http://127.0.0.1:$serverPort/${module.manifest.id}/${module.manifest.entry}",
+                    module = module,
+                    container = container,
+                    onLoadError = { msg -> loadError = msg },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        if (showLogs) {
+            HorizontalDivider(color = c.border)
+            ModuleLogPanel(
+                logs = logs,
+                modifier = Modifier.fillMaxWidth().height(180.dp).clipToBounds(),
             )
         }
     }
@@ -214,14 +262,18 @@ private fun ModuleWebView(
     url: String,
     module: InstalledModule,
     container: AppContainer,
+    onLoadError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val webViewRef = remember { arrayOfNulls<WebView>(1) }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val currentOnLoadError by rememberUpdatedState(onLoadError)
+    val logStore = container.moduleLogStore
 
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
+            logStore.append(module.manifest.id, "[webview] loading $url")
             WebView(ctx).apply {
                 setBackgroundColor(Color.BLACK)
                 settings.javaScriptEnabled = true
@@ -237,6 +289,7 @@ private fun ModuleWebView(
                     permissions = module.manifest.permissions.toSet(),
                     storage = container.moduleStorage,
                     agentProxy = container.moduleAgentProxy,
+                    logStore = logStore,
                     context = ctx,
                     mainHandler = mainHandler,
                     webViewProvider = { webViewRef[0] },
@@ -245,23 +298,29 @@ private fun ModuleWebView(
 
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                        Log.d(
-                            "Module/${module.manifest.id}",
-                            "[${msg.messageLevel()}] ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})"
-                        )
+                        val level = msg.messageLevel().name.lowercase()
+                        val line = "[$level] ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})"
+                        Log.d("Module/${module.manifest.id}", line)
+                        logStore.append(module.manifest.id, line)
                         return true
                     }
                 }
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        logStore.append(module.manifest.id, "[nav] starting $url")
+                    }
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        logStore.append(module.manifest.id, "[nav] loaded $url")
+                    }
                     override fun onReceivedError(
                         view: WebView?,
                         request: android.webkit.WebResourceRequest?,
                         error: android.webkit.WebResourceError?,
                     ) {
-                        Log.e(
-                            "Module/${module.manifest.id}",
-                            "load error ${request?.url}: ${error?.description}"
-                        )
+                        val isMainFrame = request?.isForMainFrame == true
+                        val line = "[error] ${request?.url} → ${error?.description}"
+                        logStore.append(module.manifest.id, line)
+                        if (isMainFrame) currentOnLoadError(error?.description?.toString() ?: "load error")
                     }
                 }
                 webViewRef[0] = this
@@ -270,4 +329,45 @@ private fun ModuleWebView(
         },
         update = { webViewRef[0] = it },
     )
+}
+
+@Composable
+private fun ModuleLogPanel(
+    logs: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    val c = forgeColors
+    val listState = rememberLazyListState()
+    LaunchedEffect(logs.size) {
+        if (logs.isNotEmpty()) listState.animateScrollToItem(logs.lastIndex)
+    }
+    Column(modifier) {
+        if (logs.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No logs yet", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(logs) { _, line ->
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        ),
+                        color = when {
+                            line.contains("[error]") -> c.dangerText
+                            line.contains("[nav]") -> c.primary
+                            line.contains("[bridge]") -> c.textMuted
+                            else -> c.text
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
