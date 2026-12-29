@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.aisandbox.app-mergeDebugResources-55:/values-te/values-te.xml",
+            "outputFile": "com.aisandbox.app-mergeDebugResources-56:/values-te/values-te.xml",
             "map": [
                 {
                     "source": "/home/runner/.gradle/caches/8.9/transforms/0614cb542b3d283a197fb791af5eb665/transformed/material3-release/res/values-te/values-te.xml",

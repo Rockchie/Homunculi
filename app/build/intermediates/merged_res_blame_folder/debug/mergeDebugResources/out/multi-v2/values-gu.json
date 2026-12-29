@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.aisandbox.app-mergeDebugResources-55:/values-gu/values-gu.xml",
+            "outputFile": "com.aisandbox.app-mergeDebugResources-56:/values-gu/values-gu.xml",
             "map": [
                 {
                     "source": "/home/runner/.gradle/caches/8.9/transforms/d99b5d7891327e3fdf09701c7ba00635/transformed/foundation-release/res/values-gu/values-gu.xml",
