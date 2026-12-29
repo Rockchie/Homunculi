@@ -2,7 +2,10 @@ package com.aisandbox.ui.workspace
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +17,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aisandbox.di.AppContainer
+import com.aisandbox.fs.FileEntry
 import com.aisandbox.ui.preview.HiddenPreviewHost
 import com.aisandbox.ui.preview.PreviewPane
 import com.aisandbox.ui.shell.VerticalResizeHandle
@@ -90,7 +94,6 @@ fun WorkspaceScreen(
                         onGrantFolder = { folderPicker.launch(null) },
                     )
                 }
-                // Keep WebView mounted offscreen so console logs + WebGL run while in chat-only view
                 HiddenPreviewHost(
                     session = previewSession,
                     onConsoleLog = vm::handleConsoleLog,
@@ -191,6 +194,253 @@ fun WorkspaceScreen(
                 onToggleFullscreen = onToggleFullscreen,
                 fullscreen = true,
             )
+        }
+    }
+}
+
+@Composable
+private fun FilesListPane(
+    vm: WorkspaceViewModel,
+    folderUri: String?,
+    onFileOpen: (String) -> Unit,
+    onGrantFolder: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val refreshTick by vm.refreshTick.collectAsState()
+    val scope = rememberCoroutineScope()
+    var currentPath by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf<List<String>>(emptyList()) }
+    var recentFiles by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    suspend fun refresh() {
+        val uri = folderUri ?: return
+        loading = true
+        try {
+            entries = vm.listFiles(Uri.parse(uri), currentPath)
+            if (currentPath.isEmpty()) {
+                recentFiles = try { vm.findRecentFiles() } catch (_: Throwable) { emptyList() }
+            } else {
+                recentFiles = emptyList()
+            }
+        } catch (_: Throwable) {
+            entries = emptyList()
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(currentPath, folderUri, refreshTick) { refresh() }
+
+    if (folderUri == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("No folder granted", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onGrantFolder) { Text("Grant folder") }
+            }
+        }
+        return
+    }
+
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (currentPath.isNotEmpty()) {
+                TextButton(onClick = { currentPath = currentPath.substringBeforeLast('/', "") }) {
+                    Text("↑ up")
+                }
+            }
+            Text(
+                currentPath.ifEmpty { "root" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = { scope.launch { refresh() } }) { Text("↻") }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        HorizontalDivider()
+
+        if (entries.isEmpty() && !loading && recentFiles.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "Folder is empty",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            val sorted = remember(entries) {
+                entries.sortedWith(compareBy({ !it.endsWith("/") }, { it.lowercase() }))
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (currentPath.isEmpty() && recentFiles.isNotEmpty()) {
+                    item(key = "__recent_header") {
+                        Text(
+                            "RECENT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    items(recentFiles, key = { "recent_${it.relativePath}" }) { f ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onFileOpen(f.relativePath) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("🕒", modifier = Modifier.padding(end = 10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    f.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    f.relativePath,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    item(key = "__files_header") {
+                        Text(
+                            "FILES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                items(sorted, key = { it }) { entry ->
+                    val isDir = entry.endsWith("/")
+                    val name = entry.trimEnd('/')
+                    val childPath = if (currentPath.isEmpty()) name else "$currentPath/$name"
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (isDir) currentPath = childPath else onFileOpen(childPath)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (isDir) "📁" else "📄", modifier = Modifier.padding(end = 10.dp))
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isDir) {
+                            Text(
+                                "›",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileEditorPane(
+    vm: WorkspaceViewModel,
+    folderUri: String?,
+    path: String,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var content by remember(path, folderUri) { mutableStateOf("") }
+    var original by remember(path, folderUri) { mutableStateOf("") }
+    var loading by remember(path, folderUri) { mutableStateOf(true) }
+    var saving by remember(path, folderUri) { mutableStateOf(false) }
+    var loadError by remember(path, folderUri) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(path, folderUri) {
+        loading = true
+        loadError = null
+        val uri = folderUri
+        val text = if (uri != null) vm.readFile(Uri.parse(uri), path) else null
+        if (text == null) {
+            content = ""
+            original = ""
+            loadError = "File not found, binary, or too large to edit"
+        } else if (text.length > 200_000) {
+            content = ""
+            original = ""
+            loadError = "File too large to edit (${text.length} chars)"
+        } else {
+            content = text
+            original = text
+        }
+        loading = false
+    }
+
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                path,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (folderUri != null && loadError == null && content != original && !saving) {
+                Button(onClick = {
+                    scope.launch {
+                        saving = true
+                        val ok = vm.writeFile(Uri.parse(folderUri), path, content)
+                        saving = false
+                        if (ok) original = content
+                    }
+                }) { Text("Save") }
+            }
+        }
+        HorizontalDivider()
+        when {
+            loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            loadError != null -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        loadError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
+            }
+            else -> {
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                )
+            }
         }
     }
 }
