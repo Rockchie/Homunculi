@@ -88,7 +88,6 @@ fun WorkspaceScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Compact preview toolbar
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -134,16 +133,12 @@ fun WorkspaceScreen(
                                 onGrantFolder = { folderPicker.launch(null) },
                             )
                         }
-                        Box(
-                            Modifier
-                                .fillMaxHeight()
-                                .width(10.dp)
-                                .pointerInputResize { delta ->
-                                    chatWeight = (chatWeight + delta / 1000f).coerceIn(0.25f, 0.5f)
-                                }
-                        ) {
-                            VerticalDivider()
-                        }
+                        VerticalResizeHandle(
+                            modifier = Modifier.fillMaxHeight().width(10.dp),
+                            onDrag = { delta ->
+                                chatWeight = (chatWeight + delta / 1000f).coerceIn(0.25f, 0.5f)
+                            },
+                        )
                     }
                     Box(
                         Modifier
@@ -166,7 +161,6 @@ fun WorkspaceScreen(
         }
 
         WorkspacePaneMode.FULLSCREEN -> {
-            // handled by PREVIEW_ONLY + fullscreen=true path; kept for enum completeness
             WorkspaceScreen(
                 projectId = projectId,
                 onBack = onBack,
@@ -179,15 +173,4 @@ fun WorkspaceScreen(
             )
         }
     }
-}
-
-@Composable
-private fun Modifier.pointerInputResize(onDrag: (Float) -> Unit): Modifier {
-    return this.then(
-        androidx.compose.ui.input.pointer.pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectDragGestures { _, amount ->
-                onDrag(amount.x)
-            }
-        }
-    )
 }
