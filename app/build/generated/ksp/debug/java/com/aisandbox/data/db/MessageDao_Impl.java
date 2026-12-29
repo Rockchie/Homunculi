@@ -8,7 +8,6 @@ import androidx.room.EntityInsertionAdapter;
 import androidx.room.RoomDatabase;
 import androidx.room.RoomSQLiteQuery;
 import androidx.room.SharedSQLiteStatement;
-import androidx.room.util.CursorUtil;
 import androidx.room.util.DBUtil;
 import androidx.sqlite.db.SupportSQLiteStatement;
 import java.lang.Class;
@@ -34,7 +33,7 @@ public final class MessageDao_Impl implements MessageDao {
 
   private final EntityInsertionAdapter<MessageEntity> __insertionAdapterOfMessageEntity;
 
-  private final SharedSQLiteStatement __preparedStmtOfTruncateLargeContents;
+  private final SharedSQLiteStatement __preparedStmtOfDeleteOversizedMessages;
 
   private final SharedSQLiteStatement __preparedStmtOfClearHugeToolCalls;
 
@@ -84,11 +83,11 @@ public final class MessageDao_Impl implements MessageDao {
         statement.bindLong(10, entity.getCreatedAt());
       }
     };
-    this.__preparedStmtOfTruncateLargeContents = new SharedSQLiteStatement(__db) {
+    this.__preparedStmtOfDeleteOversizedMessages = new SharedSQLiteStatement(__db) {
       @Override
       @NonNull
       public String createQuery() {
-        final String _query = "UPDATE messages SET content = substr(content, 1, 20000) || ' ... [truncated]' WHERE content IS NOT NULL AND length(content) > 20000";
+        final String _query = "DELETE FROM messages WHERE content IS NOT NULL AND length(CAST(content AS BLOB)) > 100000";
         return _query;
       }
     };
@@ -96,7 +95,7 @@ public final class MessageDao_Impl implements MessageDao {
       @Override
       @NonNull
       public String createQuery() {
-        final String _query = "UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(toolCallsJson) > 100000";
+        final String _query = "UPDATE messages SET toolCallsJson = NULL WHERE toolCallsJson IS NOT NULL AND length(CAST(toolCallsJson AS BLOB)) > 100000";
         return _query;
       }
     };
@@ -129,12 +128,12 @@ public final class MessageDao_Impl implements MessageDao {
   }
 
   @Override
-  public Object truncateLargeContents(final Continuation<? super Unit> $completion) {
+  public Object deleteOversizedMessages(final Continuation<? super Unit> $completion) {
     return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
       @Override
       @NonNull
       public Unit call() throws Exception {
-        final SupportSQLiteStatement _stmt = __preparedStmtOfTruncateLargeContents.acquire();
+        final SupportSQLiteStatement _stmt = __preparedStmtOfDeleteOversizedMessages.acquire();
         try {
           __db.beginTransaction();
           try {
@@ -145,7 +144,7 @@ public final class MessageDao_Impl implements MessageDao {
             __db.endTransaction();
           }
         } finally {
-          __preparedStmtOfTruncateLargeContents.release(_stmt);
+          __preparedStmtOfDeleteOversizedMessages.release(_stmt);
         }
       }
     }, $completion);
@@ -199,7 +198,7 @@ public final class MessageDao_Impl implements MessageDao {
 
   @Override
   public Flow<List<MessageEntity>> observeByThread(final String threadId) {
-    final String _sql = "SELECT * FROM messages WHERE threadId = ? ORDER BY seq ASC";
+    final String _sql = "SELECT id, threadId, role, substr(content, 1, 8000) AS content, toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? AND (content IS NULL OR length(CAST(content AS BLOB)) < 100000) ORDER BY seq ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, threadId);
@@ -209,16 +208,16 @@ public final class MessageDao_Impl implements MessageDao {
       public List<MessageEntity> call() throws Exception {
         final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
         try {
-          final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
-          final int _cursorIndexOfThreadId = CursorUtil.getColumnIndexOrThrow(_cursor, "threadId");
-          final int _cursorIndexOfRole = CursorUtil.getColumnIndexOrThrow(_cursor, "role");
-          final int _cursorIndexOfContent = CursorUtil.getColumnIndexOrThrow(_cursor, "content");
-          final int _cursorIndexOfToolCallId = CursorUtil.getColumnIndexOrThrow(_cursor, "toolCallId");
-          final int _cursorIndexOfToolCallsJson = CursorUtil.getColumnIndexOrThrow(_cursor, "toolCallsJson");
-          final int _cursorIndexOfParentMessageId = CursorUtil.getColumnIndexOrThrow(_cursor, "parentMessageId");
-          final int _cursorIndexOfTaskId = CursorUtil.getColumnIndexOrThrow(_cursor, "taskId");
-          final int _cursorIndexOfSeq = CursorUtil.getColumnIndexOrThrow(_cursor, "seq");
-          final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final int _cursorIndexOfId = 0;
+          final int _cursorIndexOfThreadId = 1;
+          final int _cursorIndexOfRole = 2;
+          final int _cursorIndexOfContent = 3;
+          final int _cursorIndexOfToolCallId = 4;
+          final int _cursorIndexOfToolCallsJson = 5;
+          final int _cursorIndexOfParentMessageId = 6;
+          final int _cursorIndexOfTaskId = 7;
+          final int _cursorIndexOfSeq = 8;
+          final int _cursorIndexOfCreatedAt = 9;
           final List<MessageEntity> _result = new ArrayList<MessageEntity>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final MessageEntity _item;
@@ -281,7 +280,7 @@ public final class MessageDao_Impl implements MessageDao {
   @Override
   public Object getByThread(final String threadId,
       final Continuation<? super List<MessageEntity>> $completion) {
-    final String _sql = "SELECT * FROM messages WHERE threadId = ? ORDER BY seq ASC";
+    final String _sql = "SELECT id, threadId, role, substr(content, 1, 120000) AS content, toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? AND (content IS NULL OR length(CAST(content AS BLOB)) < 500000) ORDER BY seq ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, threadId);
@@ -292,16 +291,16 @@ public final class MessageDao_Impl implements MessageDao {
       public List<MessageEntity> call() throws Exception {
         final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
         try {
-          final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
-          final int _cursorIndexOfThreadId = CursorUtil.getColumnIndexOrThrow(_cursor, "threadId");
-          final int _cursorIndexOfRole = CursorUtil.getColumnIndexOrThrow(_cursor, "role");
-          final int _cursorIndexOfContent = CursorUtil.getColumnIndexOrThrow(_cursor, "content");
-          final int _cursorIndexOfToolCallId = CursorUtil.getColumnIndexOrThrow(_cursor, "toolCallId");
-          final int _cursorIndexOfToolCallsJson = CursorUtil.getColumnIndexOrThrow(_cursor, "toolCallsJson");
-          final int _cursorIndexOfParentMessageId = CursorUtil.getColumnIndexOrThrow(_cursor, "parentMessageId");
-          final int _cursorIndexOfTaskId = CursorUtil.getColumnIndexOrThrow(_cursor, "taskId");
-          final int _cursorIndexOfSeq = CursorUtil.getColumnIndexOrThrow(_cursor, "seq");
-          final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final int _cursorIndexOfId = 0;
+          final int _cursorIndexOfThreadId = 1;
+          final int _cursorIndexOfRole = 2;
+          final int _cursorIndexOfContent = 3;
+          final int _cursorIndexOfToolCallId = 4;
+          final int _cursorIndexOfToolCallsJson = 5;
+          final int _cursorIndexOfParentMessageId = 6;
+          final int _cursorIndexOfTaskId = 7;
+          final int _cursorIndexOfSeq = 8;
+          final int _cursorIndexOfCreatedAt = 9;
           final List<MessageEntity> _result = new ArrayList<MessageEntity>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final MessageEntity _item;
