@@ -5,10 +5,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -176,6 +179,7 @@ private fun MessageBubble(msg: MessageEntity) {
     val isUser = msg.role == "user"
     val isTool = msg.role == "tool"
     val alignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
+    val clipboard = LocalClipboardManager.current
 
     Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Surface(
@@ -192,34 +196,54 @@ private fun MessageBubble(msg: MessageEntity) {
             ),
             modifier = Modifier.widthIn(max = 460.dp),
         ) {
-            Column(Modifier.padding(12.dp)) {
-                if (isTool) {
-                    Text(
-                        "tool · ${msg.toolCallId ?: ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                } else if (!isUser) {
-                    Text(
-                        "homunculus",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isTool) {
+                        Text(
+                            "tool · ${msg.toolCallId ?: ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (!isUser) {
+                        Text(
+                            "homunculus",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(msg.content ?: ""))
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Text("Copy", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
                 val raw = msg.content?.takeIf { it.isNotBlank() }
                     ?: if (isTool) "(no output)" else ""
                 val maxLen = if (isTool) 2000 else 6000
                 val text = if (raw.length > maxLen) raw.take(maxLen) + "\n… (truncated)" else raw
-                Text(
-                    text,
-                    style = if (isTool) {
-                        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    } else {
-                        MaterialTheme.typography.bodyMedium
-                    },
-                )
+                SelectionContainer {
+                    Text(
+                        text,
+                        style = if (isTool) {
+                            MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                        } else {
+                            MaterialTheme.typography.bodyMedium
+                        },
+                    )
+                }
             }
         }
     }
