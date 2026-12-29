@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -36,6 +35,7 @@ fun ChatPane(
     val pendingTool by vm.pendingTool.collectAsState()
     val error by vm.error.collectAsState()
     val project by vm.project.collectAsState()
+    val loaded by vm.loaded.collectAsState()
     var input by remember { mutableStateOf("") }
     var showTools by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -51,9 +51,18 @@ fun ChatPane(
         }
     }
 
+    // Snap to the bottom on the very first load so switching chats doesn't animate a scroll.
+    var firstScrollPending by remember(vm) { mutableStateOf(true) }
     LaunchedEffect(visibleMessages.size, isRunning) {
         val target = visibleMessages.size + if (isRunning) 1 else 0
-        if (target > 0) listState.animateScrollToItem(target - 1)
+        if (target > 0) {
+            if (firstScrollPending) {
+                listState.scrollToItem(target - 1)
+                firstScrollPending = false
+            } else {
+                listState.animateScrollToItem(target - 1)
+            }
+        }
     }
 
     Column(modifier.fillMaxSize().background(c.surfacePage)) {
@@ -68,19 +77,23 @@ fun ChatPane(
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(
-                    project?.name ?: "Conversation",
+                    if (loaded) (project?.name ?: "Conversation") else " ",
                     style = MaterialTheme.typography.title,
                     color = c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (isRunning) "Working…" else "Ready",
+                    when {
+                        !loaded -> "Loading…"
+                        isRunning -> "Working…"
+                        else -> "Ready"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
                 )
             }
-            if (project?.folderUri == null && onGrantFolder != null) {
+            if (loaded && project?.folderUri == null && onGrantFolder != null) {
                 TextButton(onClick = onGrantFolder) { Text("Grant", color = c.text) }
             }
             TextButton(onClick = { showTools = !showTools }) {
@@ -109,40 +122,52 @@ fun ChatPane(
             }
         }
 
-        if (visibleMessages.isEmpty() && !isRunning) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                    Text("No messages yet", style = MaterialTheme.typography.title, color = c.text)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Ask the agent to build something.",
-                        style = MaterialTheme.typography.bodySmall,
+        when {
+            !loaded -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
                         color = c.textMuted,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(visibleMessages, key = { it.id }) { msg -> ForgeMessageBubble(msg) }
-                if (isRunning) {
-                    item(key = "running") {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = c.text,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                pendingTool?.let { "Running $it" } ?: "Thinking…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.textMuted,
-                            )
+            visibleMessages.isEmpty() && !isRunning -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                        Text("No messages yet", style = MaterialTheme.typography.title, color = c.text)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Ask the agent to build something.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textMuted,
+                        )
+                    }
+                }
+            }
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(visibleMessages, key = { it.id }) { msg -> ForgeMessageBubble(msg) }
+                    if (isRunning) {
+                        item(key = "running") {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = c.text,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    pendingTool?.let { "Running $it" } ?: "Thinking…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textMuted,
+                                )
+                            }
                         }
                     }
                 }
@@ -190,7 +215,7 @@ fun ChatPane(
                             input = ""
                         }
                     },
-                    enabled = input.isNotBlank(),
+                    enabled = input.isNotBlank() && loaded,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = c.primary,
