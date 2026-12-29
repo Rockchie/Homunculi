@@ -14,17 +14,21 @@ import java.util.zip.ZipInputStream
 private fun JsonObject.str(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
 private fun JsonObject.reqStr(name: String): String = str(name) ?: error("missing required argument: $name")
 private fun JsonObject.intOr(name: String, default: Int): Int = this[name]?.jsonPrimitive?.intOrNull ?: default
+private fun cleanPath(p: String?): String {
+    val t = (p ?: "").trim().trim('/')
+    return if (t.isEmpty() || t == "." || t == "./") "" else t
+}
 
 class ListFilesTool : Tool {
     override val id = "core.list_files"
-    override val version = "1.2"
-    override val description = "List files and directories. Set recursive=true for a full tree."
+    override val version = "1.3"
+    override val description = "List files and directories. path may be \"\" or \".\" for root. Set recursive=true for a full tree."
     override val capability = Capability.FILES_READ
     override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"recursive":{"type":"boolean"}},"required":["path"]}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.str("path") ?: ""
+        val path = cleanPath(args.str("path"))
         val recursive = args.str("recursive")?.toBoolean() ?: false
         val out = mutableListOf<String>()
         listRec(ctx, uri, path, recursive, out, 0, 500)
@@ -62,7 +66,8 @@ class ReadFileTool : Tool {
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.reqStr("path")
+        val path = cleanPath(args.reqStr("path"))
+        if (path.isEmpty()) return ToolResult.Error("path is a directory, not a file")
         val offset = args.intOr("offset", 0).coerceAtLeast(0)
         val limit = args.intOr("limit", 20000).coerceIn(1, 50000)
         val bytes = ctx.safBroker.readFile(uri, path, maxBytes = 10 * 1024 * 1024)
@@ -81,15 +86,16 @@ class ReadFileTool : Tool {
 
 class SearchFilesTool : Tool {
     override val id = "core.search_files"
-    override val version = "1.0"
-    override val description = "Search for a substring or regex in text files. Returns file:line: text matches."
+    override val version = "1.2"
+    override val description = "Search for a substring or regex in text files. path may be empty or \".\" for root, a folder to recurse into, or a specific file to search only that file."
     override val capability = Capability.FILES_READ
     override val parametersJson = """{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"regex":{"type":"boolean"},"max_results":{"type":"integer"}},"required":["pattern"]}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
         val pattern = args.reqStr("pattern")
-        val path = args.str("path") ?: ""
+        val rawPath = args.str("path") ?: ""
+        val path = cleanPath(rawPath)
         val useRegex = args.str("regex")?.toBoolean() ?: false
         val max = args.intOr("max_results", 50).coerceIn(1, 200)
         val matcher: (String) -> Boolean = if (useRegex) {
@@ -97,10 +103,29 @@ class SearchFilesTool : Tool {
             { re.containsMatchIn(it) }
         } else { { it.contains(pattern) } }
         val hits = mutableListOf<String>()
+
+        if (path.isNotEmpty()) {
+            val direct = ctx.safBroker.readFile(uri, path, maxBytes = 4 * 1024 * 1024)
+            if (direct != null) {
+                if (!direct.contains(0.toByte())) {
+                    val text = String(direct, Charsets.UTF_8)
+                    text.lines().forEachIndexed { i, line ->
+                        if (hits.size < max && matcher(line)) {
+                            hits += "$path:${i + 1}: ${line.take(200)}"
+                        }
+                    }
+                }
+                return ToolResult.Success(
+                    if (hits.isEmpty()) "(no matches)" else hits.joinToString("\n"),
+                    mapOf("count" to hits.size.toString(), "scope" to "file:$path"),
+                )
+            }
+        }
+
         searchRec(ctx, uri, path, matcher, hits, max)
         return ToolResult.Success(
             if (hits.isEmpty()) "(no matches)" else hits.joinToString("\n"),
-            mapOf("count" to hits.size.toString()),
+            mapOf("count" to hits.size.toString(), "scope" to "dir:${path.ifEmpty { "/" }}"),
         )
     }
 
@@ -141,7 +166,7 @@ class UnzipTool : Tool {
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val zipPath = args.reqStr("path")
+        val zipPath = cleanPath(args.reqStr("path"))
         val dest = args.str("dest") ?: zipPath.removeSuffix(".zip")
         val bytes = ctx.safBroker.readFile(uri, zipPath, maxBytes = 50 * 1024 * 1024)
             ?: return ToolResult.Error("ZIP not found or > 50 MB: $zipPath")
@@ -176,7 +201,8 @@ class WriteFileTool : Tool {
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.reqStr("path")
+        val path = cleanPath(args.reqStr("path"))
+        if (path.isEmpty()) return ToolResult.Error("path cannot be empty")
         val content = args.reqStr("content")
         val ok = ctx.safBroker.writeFile(uri, path, content.toByteArray(Charsets.UTF_8))
         return if (ok) ToolResult.Success("wrote ${content.length} chars to $path")
@@ -186,14 +212,15 @@ class WriteFileTool : Tool {
 
 class AppendFileTool : Tool {
     override val id = "core.append_file"
-    override val version = "1.0"
-    override val description = "Append UTF-8 text to the end of a file (creates the file if missing). Use this to grow large files in chunks; each call can add a few thousand chars."
+    override val version = "1.1"
+    override val description = "Append UTF-8 text to the end of a file (creates it if missing). Keep each call under ~2000 characters to avoid model output-token truncation; call repeatedly in the same run to grow a file."
     override val capability = Capability.FILES_WRITE
     override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.reqStr("path")
+        val path = cleanPath(args.reqStr("path"))
+        if (path.isEmpty()) return ToolResult.Error("path cannot be empty")
         val addition = args.reqStr("content")
         val existing = ctx.safBroker.readFile(uri, path, maxBytes = 10 * 1024 * 1024)
         val current = existing?.let { String(it, Charsets.UTF_8) } ?: ""
@@ -213,7 +240,7 @@ class EditFileTool : Tool {
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.reqStr("path")
+        val path = cleanPath(args.reqStr("path"))
         val old = args.reqStr("old")
         val new = args.reqStr("new")
         val current = String(
@@ -243,7 +270,8 @@ class CreateDirectoryTool : Tool {
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.reqStr("path")
+        val path = cleanPath(args.reqStr("path"))
+        if (path.isEmpty()) return ToolResult.Success("root already exists")
         return if (ctx.safBroker.ensureDirectory(uri, path)) ToolResult.Success("created $path")
         else ToolResult.Error("failed to create $path")
     }
@@ -259,7 +287,8 @@ class DeleteFileTool : Tool {
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
-        val path = args.reqStr("path")
+        val path = cleanPath(args.reqStr("path"))
+        if (path.isEmpty()) return ToolResult.Error("refusing to delete project root")
         return if (ctx.safBroker.deleteFile(uri, path)) ToolResult.Success("deleted $path")
         else ToolResult.Error("delete failed for $path")
     }
