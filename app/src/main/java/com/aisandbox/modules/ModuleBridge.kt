@@ -12,6 +12,7 @@ class ModuleBridge(
     private val permissions: Set<String>,
     private val storage: ModuleStorage,
     private val agentProxy: ModuleAgentProxy,
+    private val logStore: ModuleLogStore,
     private val context: Context,
     private val mainHandler: Handler,
     private val webViewProvider: () -> WebView?,
@@ -25,6 +26,7 @@ class ModuleBridge(
     @JavascriptInterface
     fun log(msg: String) {
         Log.d("Module/$moduleId", msg)
+        logStore.append(moduleId, "[bridge] $msg")
     }
 
     @JavascriptInterface
