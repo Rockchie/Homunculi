@@ -13,6 +13,7 @@ import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.data.db.MessageEntity
 import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.data.db.ThreadEntity
+import com.aisandbox.fs.FileEntry
 import com.aisandbox.fs.SafBroker
 import com.aisandbox.preview.PreviewManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -235,4 +236,27 @@ class WorkspaceViewModel(
         safBroker.readFile(uri, path)?.let { String(it, Charsets.UTF_8) }
     suspend fun writeFile(uri: Uri, path: String, content: String): Boolean =
         safBroker.writeFile(uri, path, content.toByteArray(Charsets.UTF_8))
+
+    suspend fun findRecentFiles(days: Int = 7, limit: Int = 5): List<FileEntry> {
+        val folder = _project.value?.folderUri ?: return emptyList()
+        val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
+        val all = mutableListOf<FileEntry>()
+        val skip = setOf("node_modules", ".git", ".idea", "__macosx")
+        suspend fun walk(path: String, depth: Int) {
+            if (depth > 4) return
+            val entries = try { safBroker.listFilesDetailed(Uri.parse(folder), path) } catch (_: Throwable) { emptyList() }
+            for (e in entries) {
+                if (e.isDirectory) {
+                    if (e.name.lowercase() in skip) continue
+                    walk(e.relativePath, depth + 1)
+                } else {
+                    all += e
+                }
+            }
+        }
+        walk("", 0)
+        return all.filter { it.lastModified > cutoff }
+            .sortedByDescending { it.lastModified }
+            .take(limit)
+    }
 }
