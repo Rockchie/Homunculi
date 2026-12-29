@@ -170,7 +170,7 @@ class UnzipTool : Tool {
 class WriteFileTool : Tool {
     override val id = "core.write_file"
     override val version = "1.0"
-    override val description = "Create or overwrite a UTF-8 text file. Creates parent directories as needed."
+    override val description = "Create or overwrite a UTF-8 text file. Creates parent directories as needed. To grow a large file, use core_append_file instead of calling this repeatedly."
     override val capability = Capability.FILES_WRITE
     override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"""
 
@@ -181,6 +181,26 @@ class WriteFileTool : Tool {
         val ok = ctx.safBroker.writeFile(uri, path, content.toByteArray(Charsets.UTF_8))
         return if (ok) ToolResult.Success("wrote ${content.length} chars to $path")
         else ToolResult.Error("write failed for $path")
+    }
+}
+
+class AppendFileTool : Tool {
+    override val id = "core.append_file"
+    override val version = "1.0"
+    override val description = "Append UTF-8 text to the end of a file (creates the file if missing). Use this to grow large files in chunks; each call can add a few thousand chars."
+    override val capability = Capability.FILES_WRITE
+    override val parametersJson = """{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+        val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
+        val path = args.reqStr("path")
+        val addition = args.reqStr("content")
+        val existing = ctx.safBroker.readFile(uri, path, maxBytes = 10 * 1024 * 1024)
+        val current = existing?.let { String(it, Charsets.UTF_8) } ?: ""
+        val updated = current + addition
+        val ok = ctx.safBroker.writeFile(uri, path, updated.toByteArray(Charsets.UTF_8))
+        return if (ok) ToolResult.Success("appended ${addition.length} chars to $path (total ${updated.length})")
+        else ToolResult.Error("append failed for $path")
     }
 }
 
