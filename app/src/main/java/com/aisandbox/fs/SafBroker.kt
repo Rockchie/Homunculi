@@ -43,17 +43,21 @@ class SafBroker(private val context: Context) {
     suspend fun listFiles(treeUri: Uri, relativePath: String = ""): List<String> =
         withContext(Dispatchers.IO) {
             val dir = resolve(treeUri, normalize(relativePath)) ?: return@withContext emptyList()
-            dir.listFiles().map { it.name + if (it.isDirectory) "/" else "" }
+            dir.listFiles().mapNotNull { f ->
+                val name = f.name ?: return@mapNotNull null
+                name + if (f.isDirectory) "/" else ""
+            }
         }
 
     suspend fun listFilesDetailed(treeUri: Uri, relativePath: String = ""): List<FileEntry> =
         withContext(Dispatchers.IO) {
             val base = normalize(relativePath)
             val dir = resolve(treeUri, base) ?: return@withContext emptyList()
-            dir.listFiles().map { f ->
-                val child = if (base.isEmpty()) f.name else "$base/${f.name}"
+            dir.listFiles().mapNotNull { f ->
+                val name = f.name ?: return@mapNotNull null
+                val child = if (base.isEmpty()) name else "$base/$name"
                 FileEntry(
-                    name = f.name,
+                    name = name,
                     isDirectory = f.isDirectory,
                     sizeBytes = if (f.isFile) f.length() else 0L,
                     relativePath = child,
