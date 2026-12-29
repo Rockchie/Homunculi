@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aisandbox.di.AppContainer
+import com.aisandbox.ui.preview.HiddenPreviewHost
 import com.aisandbox.ui.preview.PreviewPane
 import com.aisandbox.ui.shell.VerticalResizeHandle
 
@@ -61,7 +62,6 @@ fun WorkspaceScreen(
     val folderUri = project?.folderUri
     var showConsole by remember { mutableStateOf(false) }
 
-    // Auto-start the preview once when entering a preview view for a project with a granted folder.
     var autoStarted by remember(projectId) { mutableStateOf(false) }
     LaunchedEffect(paneMode, folderUri, previewSession) {
         if (paneMode == WorkspacePaneMode.PREVIEW_ONLY &&
@@ -76,17 +76,24 @@ fun WorkspaceScreen(
 
     when (paneMode) {
         WorkspacePaneMode.CHAT_ONLY -> {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                ChatPane(
-                    vm = vm,
-                    modifier = Modifier.fillMaxSize(),
-                    onBack = onBack,
-                    onGrantFolder = { folderPicker.launch(null) },
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    ChatPane(
+                        vm = vm,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = onBack,
+                        onGrantFolder = { folderPicker.launch(null) },
+                    )
+                }
+                // Keep WebView mounted offscreen so console logs + WebGL run while in chat-only view
+                HiddenPreviewHost(
+                    session = previewSession,
+                    onConsoleLog = vm::handleConsoleLog,
                 )
             }
         }
