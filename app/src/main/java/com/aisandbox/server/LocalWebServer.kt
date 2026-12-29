@@ -14,6 +14,14 @@ class LocalWebServer(
         "http://127.0.0.1:${listeningPort}$path"
 
     override fun serve(session: IHTTPSession): Response {
+        return try {
+            handleServe(session)
+        } catch (t: Throwable) {
+            newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found: ${session.uri}")
+        }
+    }
+
+    private fun handleServe(session: IHTTPSession): Response {
         val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
         val target = File(rootDir, rawPath).canonicalFile
         if (!target.path.startsWith(rootDir.canonicalPath)) {
@@ -21,9 +29,7 @@ class LocalWebServer(
         }
         if (target.isDirectory) {
             val index = File(target, "index.html")
-            if (index.exists() && index.isFile) {
-                return serveFile(index)
-            }
+            if (index.exists() && index.isFile) return serveFile(index)
             return serveDirectory(target, rawPath)
         }
         if (!target.exists() || !target.isFile) {
@@ -33,16 +39,20 @@ class LocalWebServer(
     }
 
     private fun serveFile(file: File): Response {
-        val ext = file.extension.lowercase()
-        return if (ext == "html" || ext == "htm") {
-            val html = file.readText(Charsets.UTF_8)
-            newFixedLengthResponse(
-                Response.Status.OK,
-                "text/html; charset=utf-8",
-                injectDiagnostics(html),
-            )
-        } else {
-            newChunkedResponse(Response.Status.OK, mimeTypeFor(file.name), file.inputStream())
+        return try {
+            val ext = file.extension.lowercase()
+            if (ext == "html" || ext == "htm") {
+                val html = file.readText(Charsets.UTF_8)
+                newFixedLengthResponse(
+                    Response.Status.OK,
+                    "text/html; charset=utf-8",
+                    injectDiagnostics(html),
+                )
+            } else {
+                newChunkedResponse(Response.Status.OK, mimeTypeFor(file.name), file.inputStream())
+            }
+        } catch (t: Throwable) {
+            newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found: ${file.name}")
         }
     }
 
