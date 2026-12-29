@@ -5,6 +5,7 @@ import com.aisandbox.agent.ToolSchema
 import com.aisandbox.data.ProjectMemoryRepository
 import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.fs.SafBroker
+import com.aisandbox.modules.ModuleRegistry
 import com.aisandbox.preview.PreviewManager
 import kotlinx.serialization.json.JsonObject
 
@@ -48,6 +49,7 @@ data class ToolContext(
     val db: AppDatabase,
     val memory: ProjectMemoryRepository,
     val previewManager: PreviewManager,
+    val moduleRegistry: ModuleRegistry,
 )
 
 sealed interface ToolResult {
