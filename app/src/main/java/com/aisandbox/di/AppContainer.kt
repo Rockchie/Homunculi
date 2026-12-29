@@ -10,10 +10,16 @@ import com.aisandbox.data.ThreadRepository
 import com.aisandbox.data.ToolUsageRepository
 import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.fs.SafBroker
+import com.aisandbox.modules.ModuleAgentProxy
+import com.aisandbox.modules.ModuleRegistry
+import com.aisandbox.modules.ModuleStorage
 import com.aisandbox.preview.PreviewManager
 import com.aisandbox.security.CredentialStore
 import com.aisandbox.tools.ToolRegistry
 import com.aisandbox.tools.builtin.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(private val app: Application) {
 
@@ -29,6 +35,13 @@ class AppContainer(private val app: Application) {
     val threadRepo by lazy { ThreadRepository(database) }
     val memoryRepo by lazy { ProjectMemoryRepository(database) }
     val usageRepo by lazy { ToolUsageRepository(database) }
+
+    val moduleRegistry: ModuleRegistry by lazy { ModuleRegistry(app) }
+    val moduleStorage: ModuleStorage by lazy { ModuleStorage(app) }
+    private val moduleScope by lazy { CoroutineScope(Dispatchers.IO + SupervisorJob()) }
+    val moduleAgentProxy: ModuleAgentProxy by lazy {
+        ModuleAgentProxy(database, credentialStore, providerFactory, moduleScope)
+    }
 
     val toolRegistry: ToolRegistry by lazy {
         ToolRegistry().apply {
@@ -49,6 +62,11 @@ class AppContainer(private val app: Application) {
             register(StopPreviewTool())
             register(RefreshPreviewTool())
             register(GetConsoleLogsTool())
+            register(GetPreviewStatusTool())
+            register(CreateModuleTool())
+            register(WriteModuleFileTool())
+            register(InstallModuleTool())
+            register(ListModulesTool())
         }
     }
 
@@ -58,6 +76,7 @@ class AppContainer(private val app: Application) {
             credentials = credentialStore, safBroker = safBroker,
             memoryRepo = memoryRepo, usageRepo = usageRepo,
             previewManager = previewManager,
+            moduleRegistry = moduleRegistry,
         )
     }
 }
