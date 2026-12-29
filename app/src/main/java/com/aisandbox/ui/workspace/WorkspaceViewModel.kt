@@ -48,6 +48,9 @@ class WorkspaceViewModel(
     private val _thread = MutableStateFlow<ThreadEntity?>(null)
     val thread: StateFlow<ThreadEntity?> = _thread.asStateFlow()
 
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     private val _pendingTool = MutableStateFlow<String?>(null)
     val pendingTool: StateFlow<String?> = _pendingTool.asStateFlow()
 
@@ -85,6 +88,7 @@ class WorkspaceViewModel(
             val p = projects.getById(projectId)
             _project.value = p
             if (p != null) _thread.value = threads.getById(p.rootThreadId)
+            _loaded.value = true
         }
     }
 
