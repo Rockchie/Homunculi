@@ -81,7 +81,7 @@ class WorkspaceViewModel(
                 try {
                     db.messageDao().clearHugeToolCalls()
                     db.messageDao().deleteOrphanToolMessages()
-                    db.messageDao().truncateLargeContents()
+                    db.messageDao().deleteOversizedMessages()
                 } catch (_: Throwable) { }
                 _thread.value = threads.getById(p.rootThreadId)
             }
@@ -125,6 +125,7 @@ class WorkspaceViewModel(
                                     "core.edit_file",
                                     "core.create_directory",
                                     "core.delete_file",
+                                    "core.unzip",
                                 )
                                 if (isFileMutation && previewManager.sessions.value[projectId] != null) {
                                     val uri = _project.value?.folderUri
