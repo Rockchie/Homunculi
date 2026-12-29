@@ -60,6 +60,41 @@ class ModuleRegistry(private val context: Context) {
         file
     }
 
+    fun readModuleFile(id: String, relativePath: String): Result<String> = runCatching {
+        validateId(id)
+        val cleanPath = relativePath.trim().trimStart('/')
+        if (cleanPath.isEmpty()) throw IllegalArgumentException("empty path")
+        if (cleanPath.contains("..")) throw IllegalArgumentException("path may not contain '..'")
+        val root = moduleDir(id).canonicalFile
+        val file = File(root, cleanPath).canonicalFile
+        if (!file.path.startsWith(root.path)) throw IllegalArgumentException("path escapes module dir")
+        if (!file.exists() || !file.isFile) throw IllegalArgumentException("file not found: $cleanPath")
+        if (file.length() > 512 * 1024) throw IllegalArgumentException("file too large to read (${file.length()} bytes)")
+        file.readText()
+    }
+
+    fun listModuleFiles(id: String): Result<List<String>> = runCatching {
+        validateId(id)
+        val root = moduleDir(id)
+        if (!root.exists()) throw IllegalArgumentException("module not found")
+        val out = mutableListOf<String>()
+        fun walk(dir: File, prefix: String, depth: Int) {
+            if (depth > 4) return
+            val children = dir.listFiles()?.sortedBy { it.name.lowercase() } ?: return
+            for (c in children) {
+                val rel = if (prefix.isEmpty()) c.name else "$prefix/${c.name}"
+                if (c.isDirectory) {
+                    out += "$rel/"
+                    walk(c, rel, depth + 1)
+                } else {
+                    out += "$rel (${c.length()} bytes)"
+                }
+            }
+        }
+        walk(root, "", 0)
+        out
+    }
+
     fun installModule(id: String): Result<ModuleManifest> = runCatching {
         validateId(id)
         val dir = moduleDir(id)
@@ -81,6 +116,9 @@ class ModuleRegistry(private val context: Context) {
         val entryFile = File(dir, manifest.entry)
         if (!entryFile.exists() || !entryFile.isFile) {
             throw IllegalArgumentException("entry file '${manifest.entry}' not found in module folder")
+        }
+        if (entryFile.length() == 0L) {
+            throw IllegalArgumentException("entry file '${manifest.entry}' is empty — write HTML into it before installing")
         }
         val unknown = manifest.permissions.filter { it !in ModulePermission.all }
         if (unknown.isNotEmpty()) {
