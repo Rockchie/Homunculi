@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -25,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.di.AppContainer
 import com.aisandbox.ui.artifacts.ArtifactsScreen
+import com.aisandbox.ui.modules.ModulesScreen
 import com.aisandbox.ui.projects.ProjectListViewModel
 import com.aisandbox.ui.settings.ProviderConfigScreen
 import com.aisandbox.ui.shell.VerticalResizeHandle
@@ -40,6 +40,7 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     PROJECTS("Projects", Icons.Rounded.Folder),
     CODE("Code", Icons.Rounded.Code),
     ARTIFACTS("Artifacts", Icons.Rounded.Extension),
+    MODULES("Modules", Icons.Rounded.Widgets),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,9 +101,7 @@ fun AppNav(container: AppContainer) {
                             onOpen = { activeProjectId = it },
                             onCreateAndOpen = { text ->
                                 val name = text.take(40).ifBlank { "New chat" }
-                                projectVm.create(name, "") { id ->
-                                    activeProjectId = id
-                                }
+                                projectVm.create(name, "") { id -> activeProjectId = id }
                             },
                             onSettings = { settingsOpen = true },
                         )
@@ -166,6 +165,7 @@ fun AppNav(container: AppContainer) {
                             onBack = { activeProjectId = null },
                         )
                     }
+                    AppTab.MODULES -> ModulesScreen(container = container)
                 }
             }
             ForgeBottomNav(
@@ -231,8 +231,16 @@ private fun ExpandedLayout(
     onToggleChat: () -> Unit,
     onToggleFullscreen: () -> Unit,
 ) {
-    var listWidth by remember { mutableFloatStateOf(300f) }
     val c = forgeColors
+
+    if (tab == AppTab.MODULES) {
+        Box(Modifier.fillMaxSize()) {
+            ModulesScreen(container = container)
+        }
+        return
+    }
+
+    var listWidth by remember { mutableFloatStateOf(300f) }
 
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxHeight().width(listWidth.dp)) {
@@ -248,6 +256,7 @@ private fun ExpandedLayout(
                                 AppTab.PROJECTS -> "Projects"
                                 AppTab.CODE -> "Code"
                                 AppTab.ARTIFACTS -> "Artifacts"
+                                AppTab.MODULES -> "Modules"
                             },
                             style = MaterialTheme.typography.title,
                             color = c.text,
@@ -287,6 +296,7 @@ private fun ExpandedLayout(
                                                 AppTab.PROJECTS -> Icons.Rounded.Folder
                                                 AppTab.CODE -> Icons.Rounded.Code
                                                 AppTab.ARTIFACTS -> Icons.Rounded.Extension
+                                                AppTab.MODULES -> Icons.Rounded.Widgets
                                             },
                                             contentDescription = null,
                                             tint = c.textMuted,
@@ -319,17 +329,9 @@ private fun ExpandedLayout(
             if (activeProject == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "Homunculi",
-                            style = MaterialTheme.typography.displayMedium,
-                            color = c.text,
-                        )
+                        Text("Homunculi", style = MaterialTheme.typography.display, color = c.text)
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Pick a project on the left",
-                            style = MaterialTheme.typography.body,
-                            color = c.textMuted,
-                        )
+                        Text("Pick a project on the left", style = MaterialTheme.typography.body, color = c.textMuted)
                     }
                 }
             } else {
@@ -354,6 +356,7 @@ private fun ExpandedLayout(
                         project = activeProject,
                         container = container,
                     )
+                    AppTab.MODULES -> { }
                 }
             }
         }
@@ -390,7 +393,7 @@ private fun ChatListScreen(
         if (projects.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Homunculi", style = MaterialTheme.typography.displayMedium, color = c.text)
+                    Text("Homunculi", style = MaterialTheme.typography.display, color = c.text)
                     Spacer(Modifier.height(8.dp))
                     Text("Let's build", style = MaterialTheme.typography.headline, color = c.textMuted)
                 }
