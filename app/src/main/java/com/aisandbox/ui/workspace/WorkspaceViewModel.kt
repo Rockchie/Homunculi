@@ -191,6 +191,22 @@ class WorkspaceViewModel(
         }
     }
 
+    fun startPreviewWithEntry(entry: String) {
+        val uri = _project.value?.folderUri ?: return
+        viewModelScope.launch {
+            try {
+                previewManager.startPreview(projectId, uri, entry)
+                    .onFailure { _error.value = it.message ?: "preview failed" }
+            } catch (t: Throwable) {
+                _error.value = t.message ?: "preview failed"
+            }
+        }
+    }
+
+    fun setPreviewEntry(path: String) {
+        previewManager.setEntry(projectId, path)
+    }
+
     fun stopPreview() {
         previewManager.stopPreview(projectId)
     }
@@ -204,6 +220,14 @@ class WorkspaceViewModel(
 
     fun refreshFiles() {
         _refreshTick.update { it + 1 }
+    }
+
+    fun exportFile(sourceRelativePath: String, destUri: Uri, onDone: (Boolean) -> Unit = {}) {
+        val folder = _project.value?.folderUri ?: return
+        viewModelScope.launch {
+            val ok = safBroker.exportFile(Uri.parse(folder), sourceRelativePath, destUri)
+            onDone(ok)
+        }
     }
 
     suspend fun listFiles(uri: Uri, path: String): List<String> = safBroker.listFiles(uri, path)
