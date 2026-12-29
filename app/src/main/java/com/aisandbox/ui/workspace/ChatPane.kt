@@ -15,11 +15,17 @@ import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
 
 @Composable
-fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
+fun ChatPane(
+    vm: WorkspaceViewModel,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onGrantFolder: (() -> Unit)? = null,
+) {
     val messages by vm.messages.collectAsState()
     val isRunning by vm.isRunning.collectAsState()
     val pendingTool by vm.pendingTool.collectAsState()
     val error by vm.error.collectAsState()
+    val project by vm.project.collectAsState()
     var input by remember { mutableStateOf("") }
     var showTools by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -41,9 +47,13 @@ fun ChatPane(vm: WorkspaceViewModel, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize()) {
         PaneHeader(
-            title = "Conversation",
+            title = project?.name ?: "Conversation",
             subtitle = if (isRunning) "Working…" else "Ready",
+            onBack = onBack,
             actions = {
+                if (project?.folderUri == null && onGrantFolder != null) {
+                    TextButton(onClick = onGrantFolder) { Text("Grant") }
+                }
                 TextButton(onClick = { showTools = !showTools }) {
                     Text(if (showTools) "Hide tools" else "Show tools")
                 }
