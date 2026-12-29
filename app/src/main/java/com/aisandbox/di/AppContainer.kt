@@ -1,6 +1,7 @@
 package com.aisandbox.di
 
 import android.app.Application
+import android.content.Context
 import com.aisandbox.agent.AgentOrchestrator
 import com.aisandbox.agent.ProviderFactory
 import com.aisandbox.data.ProjectMemoryRepository
@@ -15,6 +16,9 @@ import com.aisandbox.tools.ToolRegistry
 import com.aisandbox.tools.builtin.*
 
 class AppContainer(private val app: Application) {
+
+    val appContext: Context get() = app
+
     val database: AppDatabase by lazy { AppDatabase.build(app) }
     val safBroker: SafBroker by lazy { SafBroker(app) }
     val credentialStore: CredentialStore by lazy { CredentialStore(app) }
