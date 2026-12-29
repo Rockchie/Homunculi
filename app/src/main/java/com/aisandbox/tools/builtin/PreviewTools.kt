@@ -4,8 +4,10 @@ import com.aisandbox.tools.Capability
 import com.aisandbox.tools.Tool
 import com.aisandbox.tools.ToolContext
 import com.aisandbox.tools.ToolResult
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 class RunPreviewTool : Tool {
@@ -19,7 +21,12 @@ class RunPreviewTool : Tool {
         val uri = ctx.folderUri ?: return ToolResult.Error("No project folder granted")
         val entry = args["entry"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         return ctx.previewManager.startPreview(ctx.projectId, uri.toString(), entry).fold(
-            onSuccess = { url -> ToolResult.Success("preview running at $url — WebView will load it", mapOf("url" to url)) },
+            onSuccess = { url ->
+                ToolResult.Success(
+                    "preview running at $url — WebView will load it. Give the WebView a moment before reading logs; use core_get_console_logs with wait_ms=1500 if the first read is empty.",
+                    mapOf("url" to url),
+                )
+            },
             onFailure = { ToolResult.Error("preview start failed: ${it.message}") },
         )
     }
@@ -36,7 +43,7 @@ class SetPreviewEntryTool : Tool {
         val path = args["path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
             ?: return ToolResult.Error("missing path")
         return if (ctx.previewManager.setEntry(ctx.projectId, path)) {
-            ToolResult.Success("preview entry set to $path")
+            ToolResult.Success("preview entry set to $path — reload may take a moment")
         } else {
             ToolResult.Error("could not set entry: file not found or preview not running")
         }
@@ -73,14 +80,56 @@ class RefreshPreviewTool : Tool {
 
 class GetConsoleLogsTool : Tool {
     override val id = "core.get_console_logs"
-    override val version = "1.0"
-    override val description = "Read console.log/error/warn from the running preview WebView. clear=true empties the buffer."
+    override val version = "1.2"
+    override val description = "Read console.log/error/warn from the running preview WebView. If empty and wait_ms>0, waits that long and re-reads — useful right after core_run_preview. clear=true empties the buffer after reading."
     override val capability = Capability.PREVIEW_READ
-    override val parametersJson = """{"type":"object","properties":{"clear":{"type":"boolean"}}}"""
+    override val parametersJson = """{"type":"object","properties":{"clear":{"type":"boolean"},"wait_ms":{"type":"integer","description":"If logs are empty, wait this many ms (max 5000) then re-read"}}}"""
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val clear = args["clear"]?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false
-        val logs = ctx.previewManager.getConsoleLogs(ctx.projectId, clear)
-        return ToolResult.Success(logs.joinToString("\n").ifEmpty { "(no console output)" })
+        val waitMs = (args["wait_ms"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, 5000)
+        var logs = ctx.previewManager.getConsoleLogs(ctx.projectId, false)
+        if (logs.isEmpty() && waitMs > 0) {
+            delay(waitMs.toLong())
+            logs = ctx.previewManager.getConsoleLogs(ctx.projectId, false)
+        }
+        if (clear && logs.isNotEmpty()) {
+            ctx.previewManager.getConsoleLogs(ctx.projectId, true)
+        }
+        return ToolResult.Success(
+            logs.joinToString("\n").ifEmpty { "(no console output yet — WebView may still be loading or the page may not have logged anything)" },
+            mapOf("count" to logs.size.toString()),
+        )
+    }
+}
+
+class GetPreviewStatusTool : Tool {
+    override val id = "core.get_preview_status"
+    override val version = "1.0"
+    override val description = "One-call snapshot of the preview: whether it's running, the URL, the entry path, the log count, and the last 5 console lines. Use this before core_get_console_logs to see what state the preview is in."
+    override val capability = Capability.PREVIEW_READ
+    override val parametersJson = """{"type":"object","properties":{}}"""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+        val session = ctx.previewManager.sessions.value[ctx.projectId]
+        if (session == null) {
+            return ToolResult.Success("preview: NOT RUNNING. Call core_run_preview to start it.")
+        }
+        val logs = ctx.previewManager.getConsoleLogs(ctx.projectId, false)
+        val tail = logs.takeLast(5).joinToString("\n")
+        val content = buildString {
+            appendLine("preview: RUNNING")
+            appendLine("url: ${session.url}")
+            appendLine("entry: ${session.entryPath.ifEmpty { "(directory listing)" }}")
+            appendLine("reloadNonce: ${session.reloadNonce}")
+            appendLine("log_count: ${logs.size}")
+            if (tail.isNotEmpty()) {
+                appendLine("last_logs:")
+                appendLine(tail)
+            } else {
+                appendLine("last_logs: (none yet — WebView may still be loading)")
+            }
+        }
+        return ToolResult.Success(content, mapOf("log_count" to logs.size.toString()))
     }
 }
