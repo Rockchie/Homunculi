@@ -1,10 +1,12 @@
 package com.aisandbox.tools
 
+import android.content.Context
 import android.net.Uri
 import com.aisandbox.agent.ToolSchema
 import com.aisandbox.data.ProjectMemoryRepository
 import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.fs.SafBroker
+import com.aisandbox.modules.ModuleLogStore
 import com.aisandbox.modules.ModuleRegistry
 import com.aisandbox.preview.PreviewManager
 import kotlinx.serialization.json.JsonObject
@@ -50,6 +52,8 @@ data class ToolContext(
     val memory: ProjectMemoryRepository,
     val previewManager: PreviewManager,
     val moduleRegistry: ModuleRegistry,
+    val moduleLogStore: ModuleLogStore,
+    val appContext: Context,
 )
 
 sealed interface ToolResult {
