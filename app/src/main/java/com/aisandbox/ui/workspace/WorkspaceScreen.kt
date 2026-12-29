@@ -4,10 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -16,14 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aisandbox.di.AppContainer
-import com.aisandbox.fs.FileEntry
 import com.aisandbox.ui.preview.HiddenPreviewHost
 import com.aisandbox.ui.preview.PreviewPane
 import com.aisandbox.ui.shell.VerticalResizeHandle
@@ -65,6 +60,7 @@ fun WorkspaceScreen(
     val project by vm.project.collectAsState()
     val previewSession by vm.previewSession.collectAsState()
     val consoleLogs by vm.consoleLogs.collectAsState()
+    val isRunning by vm.isRunning.collectAsState()
     val c = forgeColors
 
     val folderPicker = rememberLauncherForActivityResult(
@@ -97,10 +93,14 @@ fun WorkspaceScreen(
                         onGrantFolder = { folderPicker.launch(null) },
                     )
                 }
-                HiddenPreviewHost(
-                    session = previewSession,
-                    onConsoleLog = vm::handleConsoleLog,
-                )
+                // Only mount the hidden preview WebView while a turn is running, so
+                // switching between idle chats never tears down / recreates a WebView.
+                if (isRunning) {
+                    HiddenPreviewHost(
+                        session = previewSession,
+                        onConsoleLog = vm::handleConsoleLog,
+                    )
+                }
             }
         }
 
