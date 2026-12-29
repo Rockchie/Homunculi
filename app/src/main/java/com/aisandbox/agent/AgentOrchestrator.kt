@@ -46,6 +46,7 @@ class AgentOrchestrator(
     private val memoryRepo: ProjectMemoryRepository,
     private val usageRepo: ToolUsageRepository,
     private val previewManager: PreviewManager,
+    private val moduleRegistry: com.aisandbox.modules.ModuleRegistry,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _runStates = MutableStateFlow<Map<String, RunState>>(emptyMap())
@@ -297,17 +298,18 @@ class AgentOrchestrator(
         }
 
         val ctx = ToolContext(
-            taskId = taskId,
-            threadId = threadId,
-            projectId = project.id,
-            agentId = agent.id,
-            folderUri = folderUri,
-            grantedCapabilities = grantedCapabilities,
-            safBroker = safBroker,
-            db = db,
-            memory = memoryRepo,
-            previewManager = previewManager,
-        )
+    taskId = taskId,
+    threadId = threadId,
+    projectId = project.id,
+    agentId = agent.id,
+    folderUri = folderUri,
+    grantedCapabilities = grantedCapabilities,
+    safBroker = safBroker,
+    db = db,
+    memory = memoryRepo,
+    previewManager = previewManager,
+    moduleRegistry = moduleRegistry,
+)
 
         val start = System.currentTimeMillis()
         val result = try {
@@ -364,6 +366,27 @@ class AgentOrchestrator(
             appendLine("# Working with archives")
             appendLine("If the user gives you a ZIP: (1) call core_unzip with its path. (2) call core_list_files with recursive=true on the extracted folder. (3) read the README/handoff file first. (4) read source files one at a time; chunk large ones with offset/limit. Never read the archive itself.")
             appendLine()
+            appendLine("# Building modules")
+appendLine("You can build small HTML/CSS/JS modules that the user opens in the Modules tab.")
+appendLine("Workflow:")
+appendLine("1. core_create_module(id) — creates modules/<id>/ in app storage. id must be lowercase, e.g. hello, notes, timer.")
+appendLine("2. core_write_module_file(id, path, content) — write manifest.json, interface.html, main.js, and any CSS/assets.")
+appendLine("3. core_install_module(id) — validates manifest + entry, installs it. It appears in the Modules tab immediately.")
+appendLine("4. core_list_modules() — list installed modules.")
+appendLine()
+appendLine("manifest.json schema: {\"manifestVersion\":1, \"id\":\"hello\", \"name\":\"Hello\", \"version\":\"1.0.0\", \"description\":\"...\", \"entry\":\"interface.html\", \"permissions\":[\"ui.toast\",\"storage.read\",\"storage.write\",\"agent.chat\"]}")
+appendLine("Allowed permissions: ui.toast (Android Toast), storage.read / storage.write (per-module key-value store), agent.chat (ask the LLM for a reply — the API key never leaves the host).")
+appendLine("Bridge available as window.Harness inside the module WebView:")
+appendLine("  Harness.moduleId() -> string")
+appendLine("  Harness.hasPermission(p) -> boolean")
+appendLine("  Harness.log(msg) — always available, goes to logcat")
+appendLine("  Harness.toast(msg) -> boolean — needs ui.toast")
+appendLine("  Harness.storageGet(key) -> string|null — needs storage.read")
+appendLine("  Harness.storageSet(key, value) -> boolean — needs storage.write")
+appendLine("  Harness.agentChat(prompt, requestId) -> void — needs agent.chat; reply arrives asynchronously via window.onHarnessAgentReply(requestId, ok, text)")
+appendLine()
+appendLine("Module HTML should use <script src=\"main.js\"></script> and reference assets with relative paths. Use plain HTML/CSS/JS (no build step, no npm, no bare imports).")
+appendLine()
             appendLine("# Three.js")
             appendLine("Use ES modules from CDN:")
             appendLine("<script type=\"module\">import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';</script>")
