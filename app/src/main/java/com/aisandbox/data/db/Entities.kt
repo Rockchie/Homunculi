@@ -54,6 +54,7 @@ data class MessageEntity(
     val threadId: String,
     val role: String,
     val content: String?,
+    val reasoning: String? = null,
     val toolCallId: String?,
     val toolCallsJson: String?,
     val parentMessageId: String?,
