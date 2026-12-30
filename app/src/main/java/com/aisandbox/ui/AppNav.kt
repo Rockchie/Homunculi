@@ -28,6 +28,7 @@ import com.aisandbox.ui.modules.ModulesScreen
 import com.aisandbox.ui.projects.ProjectListViewModel
 import com.aisandbox.ui.settings.ProviderConfigScreen
 import com.aisandbox.ui.shell.VerticalResizeHandle
+import com.aisandbox.ui.threads.ThreadsScreen
 import com.aisandbox.ui.workspace.WorkspacePaneMode
 import com.aisandbox.ui.workspace.WorkspaceScreen
 import design.forge.ForgeBottomNav
@@ -41,6 +42,7 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     CODE("Code", Icons.Rounded.Code),
     ARTIFACTS("Artifacts", Icons.Rounded.Extension),
     MODULES("Modules", Icons.Rounded.Widgets),
+    THREADS("Threads", Icons.Rounded.AccountTree),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,6 +168,7 @@ fun AppNav(container: AppContainer) {
                         )
                     }
                     AppTab.MODULES -> ModulesScreen(container = container)
+                    AppTab.THREADS -> ThreadsScreen(container = container)
                 }
             }
             ForgeBottomNav(
@@ -240,6 +243,13 @@ private fun ExpandedLayout(
         return
     }
 
+    if (tab == AppTab.THREADS) {
+        Box(Modifier.fillMaxSize()) {
+            ThreadsScreen(container = container)
+        }
+        return
+    }
+
     var listWidth by remember { mutableFloatStateOf(300f) }
 
     Row(Modifier.fillMaxSize()) {
@@ -257,6 +267,7 @@ private fun ExpandedLayout(
                                 AppTab.CODE -> "Code"
                                 AppTab.ARTIFACTS -> "Artifacts"
                                 AppTab.MODULES -> "Modules"
+                                AppTab.THREADS -> "Threads"
                             },
                             style = MaterialTheme.typography.title,
                             color = c.text,
@@ -297,6 +308,7 @@ private fun ExpandedLayout(
                                                 AppTab.CODE -> Icons.Rounded.Code
                                                 AppTab.ARTIFACTS -> Icons.Rounded.Extension
                                                 AppTab.MODULES -> Icons.Rounded.Widgets
+                                                AppTab.THREADS -> Icons.Rounded.AccountTree
                                             },
                                             contentDescription = null,
                                             tint = c.textMuted,
@@ -357,6 +369,7 @@ private fun ExpandedLayout(
                         container = container,
                     )
                     AppTab.MODULES -> { }
+                    AppTab.THREADS -> { }
                 }
             }
         }
