@@ -54,6 +54,7 @@ data class ToolContext(
     val moduleRegistry: ModuleRegistry,
     val moduleLogStore: ModuleLogStore,
     val appContext: Context,
+    val runWorker: suspend (workerThreadId: String) -> Unit = {},
 )
 
 sealed interface ToolResult {
