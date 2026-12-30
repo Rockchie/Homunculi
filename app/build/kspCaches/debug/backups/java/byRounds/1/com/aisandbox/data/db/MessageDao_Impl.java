@@ -45,7 +45,7 @@ public final class MessageDao_Impl implements MessageDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT OR REPLACE INTO `messages` (`id`,`threadId`,`role`,`content`,`toolCallId`,`toolCallsJson`,`parentMessageId`,`taskId`,`seq`,`createdAt`) VALUES (?,?,?,?,?,?,?,?,?,?)";
+        return "INSERT OR REPLACE INTO `messages` (`id`,`threadId`,`role`,`content`,`reasoning`,`toolCallId`,`toolCallsJson`,`parentMessageId`,`taskId`,`seq`,`createdAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
       }
 
       @Override
@@ -59,28 +59,33 @@ public final class MessageDao_Impl implements MessageDao {
         } else {
           statement.bindString(4, entity.getContent());
         }
-        if (entity.getToolCallId() == null) {
+        if (entity.getReasoning() == null) {
           statement.bindNull(5);
         } else {
-          statement.bindString(5, entity.getToolCallId());
+          statement.bindString(5, entity.getReasoning());
         }
-        if (entity.getToolCallsJson() == null) {
+        if (entity.getToolCallId() == null) {
           statement.bindNull(6);
         } else {
-          statement.bindString(6, entity.getToolCallsJson());
+          statement.bindString(6, entity.getToolCallId());
         }
-        if (entity.getParentMessageId() == null) {
+        if (entity.getToolCallsJson() == null) {
           statement.bindNull(7);
         } else {
-          statement.bindString(7, entity.getParentMessageId());
+          statement.bindString(7, entity.getToolCallsJson());
         }
-        if (entity.getTaskId() == null) {
+        if (entity.getParentMessageId() == null) {
           statement.bindNull(8);
         } else {
-          statement.bindString(8, entity.getTaskId());
+          statement.bindString(8, entity.getParentMessageId());
         }
-        statement.bindLong(9, entity.getSeq());
-        statement.bindLong(10, entity.getCreatedAt());
+        if (entity.getTaskId() == null) {
+          statement.bindNull(9);
+        } else {
+          statement.bindString(9, entity.getTaskId());
+        }
+        statement.bindLong(10, entity.getSeq());
+        statement.bindLong(11, entity.getCreatedAt());
       }
     };
     this.__preparedStmtOfDeleteOversizedMessages = new SharedSQLiteStatement(__db) {
@@ -198,7 +203,7 @@ public final class MessageDao_Impl implements MessageDao {
 
   @Override
   public Flow<List<MessageEntity>> observeByThread(final String threadId) {
-    final String _sql = "SELECT id, threadId, role, substr(content, 1, 8000) AS content, toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? ORDER BY seq ASC";
+    final String _sql = "SELECT id, threadId, role, substr(content, 1, 8000) AS content, substr(reasoning, 1, 8000) AS reasoning, toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? ORDER BY seq ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, threadId);
@@ -212,12 +217,13 @@ public final class MessageDao_Impl implements MessageDao {
           final int _cursorIndexOfThreadId = 1;
           final int _cursorIndexOfRole = 2;
           final int _cursorIndexOfContent = 3;
-          final int _cursorIndexOfToolCallId = 4;
-          final int _cursorIndexOfToolCallsJson = 5;
-          final int _cursorIndexOfParentMessageId = 6;
-          final int _cursorIndexOfTaskId = 7;
-          final int _cursorIndexOfSeq = 8;
-          final int _cursorIndexOfCreatedAt = 9;
+          final int _cursorIndexOfReasoning = 4;
+          final int _cursorIndexOfToolCallId = 5;
+          final int _cursorIndexOfToolCallsJson = 6;
+          final int _cursorIndexOfParentMessageId = 7;
+          final int _cursorIndexOfTaskId = 8;
+          final int _cursorIndexOfSeq = 9;
+          final int _cursorIndexOfCreatedAt = 10;
           final List<MessageEntity> _result = new ArrayList<MessageEntity>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final MessageEntity _item;
@@ -232,6 +238,12 @@ public final class MessageDao_Impl implements MessageDao {
               _tmpContent = null;
             } else {
               _tmpContent = _cursor.getString(_cursorIndexOfContent);
+            }
+            final String _tmpReasoning;
+            if (_cursor.isNull(_cursorIndexOfReasoning)) {
+              _tmpReasoning = null;
+            } else {
+              _tmpReasoning = _cursor.getString(_cursorIndexOfReasoning);
             }
             final String _tmpToolCallId;
             if (_cursor.isNull(_cursorIndexOfToolCallId)) {
@@ -261,7 +273,7 @@ public final class MessageDao_Impl implements MessageDao {
             _tmpSeq = _cursor.getLong(_cursorIndexOfSeq);
             final long _tmpCreatedAt;
             _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-            _item = new MessageEntity(_tmpId,_tmpThreadId,_tmpRole,_tmpContent,_tmpToolCallId,_tmpToolCallsJson,_tmpParentMessageId,_tmpTaskId,_tmpSeq,_tmpCreatedAt);
+            _item = new MessageEntity(_tmpId,_tmpThreadId,_tmpRole,_tmpContent,_tmpReasoning,_tmpToolCallId,_tmpToolCallsJson,_tmpParentMessageId,_tmpTaskId,_tmpSeq,_tmpCreatedAt);
             _result.add(_item);
           }
           return _result;
@@ -280,7 +292,7 @@ public final class MessageDao_Impl implements MessageDao {
   @Override
   public Object getByThread(final String threadId,
       final Continuation<? super List<MessageEntity>> $completion) {
-    final String _sql = "SELECT id, threadId, role, substr(content, 1, 100000) AS content, toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? ORDER BY seq ASC";
+    final String _sql = "SELECT id, threadId, role, substr(content, 1, 100000) AS content, substr(reasoning, 1, 100000) AS reasoning, toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, parentMessageId, taskId, seq, createdAt FROM messages WHERE threadId = ? ORDER BY seq ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, threadId);
@@ -295,12 +307,13 @@ public final class MessageDao_Impl implements MessageDao {
           final int _cursorIndexOfThreadId = 1;
           final int _cursorIndexOfRole = 2;
           final int _cursorIndexOfContent = 3;
-          final int _cursorIndexOfToolCallId = 4;
-          final int _cursorIndexOfToolCallsJson = 5;
-          final int _cursorIndexOfParentMessageId = 6;
-          final int _cursorIndexOfTaskId = 7;
-          final int _cursorIndexOfSeq = 8;
-          final int _cursorIndexOfCreatedAt = 9;
+          final int _cursorIndexOfReasoning = 4;
+          final int _cursorIndexOfToolCallId = 5;
+          final int _cursorIndexOfToolCallsJson = 6;
+          final int _cursorIndexOfParentMessageId = 7;
+          final int _cursorIndexOfTaskId = 8;
+          final int _cursorIndexOfSeq = 9;
+          final int _cursorIndexOfCreatedAt = 10;
           final List<MessageEntity> _result = new ArrayList<MessageEntity>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final MessageEntity _item;
@@ -315,6 +328,12 @@ public final class MessageDao_Impl implements MessageDao {
               _tmpContent = null;
             } else {
               _tmpContent = _cursor.getString(_cursorIndexOfContent);
+            }
+            final String _tmpReasoning;
+            if (_cursor.isNull(_cursorIndexOfReasoning)) {
+              _tmpReasoning = null;
+            } else {
+              _tmpReasoning = _cursor.getString(_cursorIndexOfReasoning);
             }
             final String _tmpToolCallId;
             if (_cursor.isNull(_cursorIndexOfToolCallId)) {
@@ -344,7 +363,7 @@ public final class MessageDao_Impl implements MessageDao {
             _tmpSeq = _cursor.getLong(_cursorIndexOfSeq);
             final long _tmpCreatedAt;
             _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-            _item = new MessageEntity(_tmpId,_tmpThreadId,_tmpRole,_tmpContent,_tmpToolCallId,_tmpToolCallsJson,_tmpParentMessageId,_tmpTaskId,_tmpSeq,_tmpCreatedAt);
+            _item = new MessageEntity(_tmpId,_tmpThreadId,_tmpRole,_tmpContent,_tmpReasoning,_tmpToolCallId,_tmpToolCallsJson,_tmpParentMessageId,_tmpTaskId,_tmpSeq,_tmpCreatedAt);
             _result.add(_item);
           }
           return _result;

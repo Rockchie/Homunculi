@@ -43,6 +43,8 @@ public final class ThreadDao_Impl implements ThreadDao {
 
   private final SharedSQLiteStatement __preparedStmtOfUpdateReport;
 
+  private final SharedSQLiteStatement __preparedStmtOfUpdateTitle;
+
   public ThreadDao_Impl(@NonNull final RoomDatabase __db) {
     this.__db = __db;
     this.__insertionAdapterOfThreadEntity = new EntityInsertionAdapter<ThreadEntity>(__db) {
@@ -112,6 +114,14 @@ public final class ThreadDao_Impl implements ThreadDao {
       @NonNull
       public String createQuery() {
         final String _query = "UPDATE threads SET report = ?, updatedAt = ? WHERE id = ?";
+        return _query;
+      }
+    };
+    this.__preparedStmtOfUpdateTitle = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "UPDATE threads SET title = ?, updatedAt = ? WHERE id = ?";
         return _query;
       }
     };
@@ -215,8 +225,122 @@ public final class ThreadDao_Impl implements ThreadDao {
   }
 
   @Override
+  public Object updateTitle(final String id, final String title, final long now,
+      final Continuation<? super Unit> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
+      @Override
+      @NonNull
+      public Unit call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfUpdateTitle.acquire();
+        int _argIndex = 1;
+        _stmt.bindString(_argIndex, title);
+        _argIndex = 2;
+        _stmt.bindLong(_argIndex, now);
+        _argIndex = 3;
+        _stmt.bindString(_argIndex, id);
+        try {
+          __db.beginTransaction();
+          try {
+            _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return Unit.INSTANCE;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfUpdateTitle.release(_stmt);
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
   public Flow<List<ThreadEntity>> observeVisibleForProject(final String projectId) {
     final String _sql = "SELECT * FROM threads WHERE projectId = ? AND kind != 'WORKER' ORDER BY updatedAt DESC";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
+    int _argIndex = 1;
+    _statement.bindString(_argIndex, projectId);
+    return CoroutinesRoom.createFlow(__db, false, new String[] {"threads"}, new Callable<List<ThreadEntity>>() {
+      @Override
+      @NonNull
+      public List<ThreadEntity> call() throws Exception {
+        final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
+        try {
+          final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
+          final int _cursorIndexOfProjectId = CursorUtil.getColumnIndexOrThrow(_cursor, "projectId");
+          final int _cursorIndexOfTitle = CursorUtil.getColumnIndexOrThrow(_cursor, "title");
+          final int _cursorIndexOfKind = CursorUtil.getColumnIndexOrThrow(_cursor, "kind");
+          final int _cursorIndexOfParentThreadId = CursorUtil.getColumnIndexOrThrow(_cursor, "parentThreadId");
+          final int _cursorIndexOfParentMessageId = CursorUtil.getColumnIndexOrThrow(_cursor, "parentMessageId");
+          final int _cursorIndexOfTask = CursorUtil.getColumnIndexOrThrow(_cursor, "task");
+          final int _cursorIndexOfStatus = CursorUtil.getColumnIndexOrThrow(_cursor, "status");
+          final int _cursorIndexOfReport = CursorUtil.getColumnIndexOrThrow(_cursor, "report");
+          final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final int _cursorIndexOfUpdatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "updatedAt");
+          final List<ThreadEntity> _result = new ArrayList<ThreadEntity>(_cursor.getCount());
+          while (_cursor.moveToNext()) {
+            final ThreadEntity _item;
+            final String _tmpId;
+            _tmpId = _cursor.getString(_cursorIndexOfId);
+            final String _tmpProjectId;
+            _tmpProjectId = _cursor.getString(_cursorIndexOfProjectId);
+            final String _tmpTitle;
+            _tmpTitle = _cursor.getString(_cursorIndexOfTitle);
+            final ThreadKind _tmpKind;
+            final String _tmp;
+            _tmp = _cursor.getString(_cursorIndexOfKind);
+            _tmpKind = __converters.stringToThreadKind(_tmp);
+            final String _tmpParentThreadId;
+            if (_cursor.isNull(_cursorIndexOfParentThreadId)) {
+              _tmpParentThreadId = null;
+            } else {
+              _tmpParentThreadId = _cursor.getString(_cursorIndexOfParentThreadId);
+            }
+            final String _tmpParentMessageId;
+            if (_cursor.isNull(_cursorIndexOfParentMessageId)) {
+              _tmpParentMessageId = null;
+            } else {
+              _tmpParentMessageId = _cursor.getString(_cursorIndexOfParentMessageId);
+            }
+            final String _tmpTask;
+            if (_cursor.isNull(_cursorIndexOfTask)) {
+              _tmpTask = null;
+            } else {
+              _tmpTask = _cursor.getString(_cursorIndexOfTask);
+            }
+            final ThreadStatus _tmpStatus;
+            final String _tmp_1;
+            _tmp_1 = _cursor.getString(_cursorIndexOfStatus);
+            _tmpStatus = __converters.stringToThreadStatus(_tmp_1);
+            final String _tmpReport;
+            if (_cursor.isNull(_cursorIndexOfReport)) {
+              _tmpReport = null;
+            } else {
+              _tmpReport = _cursor.getString(_cursorIndexOfReport);
+            }
+            final long _tmpCreatedAt;
+            _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
+            final long _tmpUpdatedAt;
+            _tmpUpdatedAt = _cursor.getLong(_cursorIndexOfUpdatedAt);
+            _item = new ThreadEntity(_tmpId,_tmpProjectId,_tmpTitle,_tmpKind,_tmpParentThreadId,_tmpParentMessageId,_tmpTask,_tmpStatus,_tmpReport,_tmpCreatedAt,_tmpUpdatedAt);
+            _result.add(_item);
+          }
+          return _result;
+        } finally {
+          _cursor.close();
+        }
+      }
+
+      @Override
+      protected void finalize() {
+        _statement.release();
+      }
+    });
+  }
+
+  @Override
+  public Flow<List<ThreadEntity>> observeAllForProject(final String projectId) {
+    final String _sql = "SELECT * FROM threads WHERE projectId = ? ORDER BY createdAt ASC";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindString(_argIndex, projectId);
