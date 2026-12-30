@@ -37,6 +37,7 @@ data class ProviderConfig(
 
 sealed interface ProviderEvent {
     data class TextDelta(val delta: String) : ProviderEvent
+    data class ReasoningDelta(val delta: String) : ProviderEvent
     data class ToolCallDelta(val index: Int, val id: String?, val nameDelta: String?, val argsDelta: String?) : ProviderEvent
     data class ToolCallsComplete(val calls: List<ToolCall>) : ProviderEvent
     data class Completed(val finishReason: String?) : ProviderEvent
