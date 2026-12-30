@@ -1,6 +1,8 @@
 package com.aisandbox.ui.workspace
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,9 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,17 +44,11 @@ fun ChatPane(
     val thread by vm.thread.collectAsState()
     val loaded by vm.loaded.collectAsState()
     var input by remember { mutableStateOf("") }
-    var showTools by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    val visibleMessages = remember(messages, showTools) {
+    val visibleMessages = remember(messages) {
         messages.filter { m ->
-            when {
-                m.role == "tool" -> showTools
-                m.role == "assistant" -> !m.content.isNullOrBlank()
-                m.role == "user" && m.content?.startsWith("[auto]") == true -> false
-                else -> true
-            }
+            if (m.role == "user" && m.content?.startsWith("[auto]") == true) false else true
         }
     }
 
@@ -91,7 +89,7 @@ fun ChatPane(
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(
-                    if (loaded) (project?.name ?: "Conversation") else " ",
+                    if (loaded) (thread?.title ?: project?.name ?: "Conversation") else " ",
                     style = MaterialTheme.typography.title,
                     color = c.text,
                     maxLines = 1,
@@ -101,6 +99,7 @@ fun ChatPane(
                     when {
                         !loaded -> "Loading…"
                         isRunning -> "Working…"
+                        thread?.kind?.name == "WORKER" -> "Worker thread"
                         else -> "Ready"
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -109,9 +108,6 @@ fun ChatPane(
             }
             if (loaded && project?.folderUri == null && onGrantFolder != null) {
                 TextButton(onClick = onGrantFolder) { Text("Grant", color = c.text) }
-            }
-            TextButton(onClick = { showTools = !showTools }) {
-                Text(if (showTools) "Hide tools" else "Tools", color = c.textMuted)
             }
         }
         HorizontalDivider(color = c.border)
@@ -166,7 +162,9 @@ fun ChatPane(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(visibleMessages, key = { it.id }) { msg -> ForgeMessageBubble(msg) }
+                    items(visibleMessages, key = { it.id }) { msg ->
+                        MessageRow(msg)
+                    }
                     if (isRunning) {
                         item(key = "running") {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
@@ -253,49 +251,32 @@ fun ChatPane(
 }
 
 @Composable
-private fun ForgeMessageBubble(msg: MessageEntity) {
-    val c = forgeColors
-    val isUser = msg.role == "user"
-    val isTool = msg.role == "tool"
-    val clipboard = LocalClipboardManager.current
+private fun MessageRow(msg: MessageEntity) {
+    when {
+        msg.role == "tool" -> ToolResultCard(msg)
+        msg.role == "assistant" -> AssistantRow(msg)
+        else -> UserBubble(msg)
+    }
+}
 
-    Box(
-        Modifier.fillMaxWidth(),
-        contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
+@Composable
+private fun UserBubble(msg: MessageEntity) {
+    val c = forgeColors
+    val clipboard = LocalClipboardManager.current
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(
-            color = when {
-                isUser -> c.primarySoft
-                isTool -> c.surfaceSunken
-                else -> c.surface
-            },
+            color = c.primarySoft,
             shape = RoundedCornerShape(
                 topStart = 20.dp,
                 topEnd = 20.dp,
-                bottomStart = if (isUser) 20.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 20.dp,
+                bottomStart = 20.dp,
+                bottomEnd = 4.dp,
             ),
             modifier = Modifier.widthIn(max = 460.dp),
         ) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (isTool) {
-                        Text(
-                            "tool",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else if (!isUser) {
-                        Text(
-                            "homunculus",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
+                    Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = { clipboard.setText(AnnotatedString(msg.content ?: "")) },
                         modifier = Modifier.size(28.dp),
@@ -308,21 +289,177 @@ private fun ForgeMessageBubble(msg: MessageEntity) {
                         )
                     }
                 }
-                val raw = msg.content?.takeIf { it.isNotBlank() }
-                    ?: if (isTool) "(no output)" else ""
-                val maxLen = if (isTool) 2000 else 6000
-                val text = if (raw.length > maxLen) raw.take(maxLen) + "\n… (truncated)" else raw
                 SelectionContainer {
                     Text(
-                        text,
-                        style = if (isTool) {
-                            MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                        } else {
-                            MaterialTheme.typography.body
-                        },
+                        msg.content ?: "",
+                        style = MaterialTheme.typography.body,
                         color = c.text,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantRow(msg: MessageEntity) {
+    val c = forgeColors
+    val clipboard = LocalClipboardManager.current
+    var reasoningExpanded by remember(msg.id) { mutableStateOf(false) }
+
+    val hasContent = !msg.content.isNullOrBlank()
+    val hasReasoning = !msg.reasoning.isNullOrBlank()
+    val hasToolCalls = !msg.toolCallsJson.isNullOrBlank()
+
+    if (!hasContent && !hasReasoning && hasToolCalls) {
+        // Empty assistant turn that just emitted tool calls — show a small marker.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            Text(
+                "→ calling tools…",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textMuted,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        return
+    }
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Surface(
+            color = c.surface,
+            shape = RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = 4.dp,
+                bottomEnd = 20.dp,
+            ),
+            modifier = Modifier.widthIn(max = 460.dp),
+        ) {
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "homunculus",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textMuted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { clipboard.setText(AnnotatedString(msg.content ?: msg.reasoning ?: "")) },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (hasReasoning) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { reasoningExpanded = !reasoningExpanded }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (reasoningExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = c.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "💭 Thinking",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textMuted,
+                        )
+                    }
+                    AnimatedVisibility(visible = reasoningExpanded) {
+                        SelectionContainer {
+                            Text(
+                                msg.reasoning ?: "",
+                                style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                                color = c.textMuted,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
+                    }
+                }
+                if (hasContent) {
+                    val raw = msg.content ?: ""
+                    val maxLen = 6000
+                    val text = if (raw.length > maxLen) raw.take(maxLen) + "\n… (truncated)" else raw
+                    SelectionContainer {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.body,
+                            color = c.text,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolResultCard(msg: MessageEntity) {
+    val c = forgeColors
+    var expanded by remember(msg.id) { mutableStateOf(false) }
+    val content = msg.content ?: "(no output)"
+    val truncated = content.length > 200
+    val preview = if (truncated && !expanded) content.take(200) + "…" else content
+    val isError = content.startsWith("ERROR:", ignoreCase = true)
+
+    val clipboard = LocalClipboardManager.current
+
+    Surface(
+        color = c.surfaceSunken,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "🔧 tool · ${msg.toolCallId?.take(12) ?: ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isError) c.dangerText else c.textMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { clipboard.setText(AnnotatedString(content)) },
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy",
+                        tint = c.textMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                if (truncated) {
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(
+                            if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (expanded) "Collapse" else "Expand",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            SelectionContainer {
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = if (isError) c.dangerText else c.text,
+                )
             }
         }
     }
