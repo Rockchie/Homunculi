@@ -30,6 +30,7 @@ enum class WorkspacePaneMode { CHAT_ONLY, PREVIEW_ONLY, FULLSCREEN }
 @Composable
 fun WorkspaceScreen(
     projectId: String,
+    threadId: String? = null,
     onBack: () -> Unit,
     container: AppContainer,
     paneMode: WorkspacePaneMode,
@@ -38,13 +39,15 @@ fun WorkspaceScreen(
     onToggleFullscreen: () -> Unit = {},
     fullscreen: Boolean = false,
 ) {
+    val vmKey = "ws:$projectId:${threadId ?: "root"}"
     val vm: WorkspaceViewModel = viewModel(
-        key = "ws:$projectId",
+        key = vmKey,
         factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
                 return WorkspaceViewModel(
                     projectId = projectId,
+                    requestedThreadId = threadId ?: "",
                     projects = container.projectRepo,
                     threads = container.threadRepo,
                     orchestrator = container.orchestrator,
@@ -93,8 +96,6 @@ fun WorkspaceScreen(
                         onGrantFolder = { folderPicker.launch(null) },
                     )
                 }
-                // Only mount the hidden preview WebView while a turn is running, so
-                // switching between idle chats never tears down / recreates a WebView.
                 if (isRunning) {
                     HiddenPreviewHost(
                         session = previewSession,
@@ -204,6 +205,7 @@ fun WorkspaceScreen(
         WorkspacePaneMode.FULLSCREEN -> {
             WorkspaceScreen(
                 projectId = projectId,
+                threadId = threadId,
                 onBack = onBack,
                 container = container,
                 paneMode = WorkspacePaneMode.PREVIEW_ONLY,
