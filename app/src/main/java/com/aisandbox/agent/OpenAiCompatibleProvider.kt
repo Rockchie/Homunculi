@@ -164,6 +164,9 @@ class OpenAiCompatibleProvider : AgentProvider {
         val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject ?: return
         val delta = choice["delta"]?.jsonObject ?: return
 
+        delta["reasoning_content"]?.jsonPrimitive?.contentOrNull?.let { text ->
+            if (text.isNotEmpty()) onEvent(ProviderEvent.ReasoningDelta(text))
+        }
         delta["content"]?.jsonPrimitive?.contentOrNull?.let { text ->
             if (text.isNotEmpty()) onEvent(ProviderEvent.TextDelta(text))
         }
