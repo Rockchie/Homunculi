@@ -15,6 +15,7 @@ import com.aisandbox.tools.ToolContext
 import com.aisandbox.tools.ToolRegistry
 import com.aisandbox.tools.ToolResult
 import com.aisandbox.tools.asText
+import com.aisandbox.tools.builtin.WorkerReport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -101,6 +102,48 @@ class AgentOrchestrator(
         )
     }
 
+    private suspend fun insertVisibleReport(threadId: String, taskId: String, reportJson: String) {
+        val visible = try {
+            val r = json.decodeFromString<WorkerReport>(reportJson)
+            buildString {
+                val mark = if (r.success) "✓" else "✗"
+                appendLine("$mark ${r.summary}")
+                if (r.filesChanged.isNotEmpty()) {
+                    appendLine()
+                    appendLine("Files changed:")
+                    r.filesChanged.forEach { appendLine("• $it") }
+                }
+                if (r.decisions.isNotEmpty()) {
+                    appendLine()
+                    appendLine("Decisions:")
+                    r.decisions.forEach { appendLine("• $it") }
+                }
+                if (r.openQuestions.isNotEmpty()) {
+                    appendLine()
+                    appendLine("Open questions:")
+                    r.openQuestions.forEach { appendLine("• $it") }
+                }
+            }.trim()
+        } catch (_: Throwable) {
+            "✓ Task complete:\n$reportJson"
+        }
+        db.messageDao().insert(
+            MessageEntity(
+                id = UUID.randomUUID().toString(),
+                threadId = threadId,
+                role = "assistant",
+                content = visible,
+                reasoning = null,
+                toolCallId = null,
+                toolCallsJson = null,
+                parentMessageId = null,
+                taskId = taskId,
+                seq = db.messageDao().nextSeq(threadId),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
     suspend fun run(
         threadId: String,
         onEvent: suspend (OrchestratorEvent) -> Unit = {},
@@ -159,6 +202,7 @@ class AgentOrchestrator(
                 val messages = buildMessageList(threadId, project, agent, grantedCapabilities)
                 val toolSchemas = tools.schemasFor(grantedCapabilities)
                 val textBuffer = StringBuilder()
+                val reasoningBuffer = StringBuilder()
                 val toolCalls = mutableListOf<ToolCall>()
                 var streamFailure: String? = null
 
@@ -166,6 +210,7 @@ class AgentOrchestrator(
                     adapter.streamChat(providerConfig, agent.model, messages, toolSchemas) { event ->
                         when (event) {
                             is ProviderEvent.TextDelta -> textBuffer.append(event.delta)
+                            is ProviderEvent.ReasoningDelta -> reasoningBuffer.append(event.delta)
                             is ProviderEvent.ToolCallsComplete -> toolCalls.addAll(event.calls)
                             is ProviderEvent.Completed -> Unit
                             is ProviderEvent.Failed -> streamFailure = event.error
@@ -181,6 +226,7 @@ class AgentOrchestrator(
                 }
 
                 val text = textBuffer.toString()
+                val reasoning = reasoningBuffer.toString()
                 val seen = mutableSetOf<String>()
                 val normalizedCalls = toolCalls.map { tc ->
                     val id = if (tc.id.isBlank() || !seen.add(tc.id)) {
@@ -190,7 +236,9 @@ class AgentOrchestrator(
                 }
 
                 val assistantContent = text.takeIf { it.isNotBlank() }?.let { truncate(it, 100_000) }
-                val assistantId = if (assistantContent != null || normalizedCalls.isNotEmpty()) {
+                val assistantReasoning = reasoning.takeIf { it.isNotBlank() }?.let { truncate(it, 100_000) }
+                val shouldPersistAssistant = assistantContent != null || assistantReasoning != null || normalizedCalls.isNotEmpty()
+                val assistantId = if (shouldPersistAssistant) {
                     val id = UUID.randomUUID().toString()
                     db.messageDao().insert(
                         MessageEntity(
@@ -198,6 +246,7 @@ class AgentOrchestrator(
                             threadId = threadId,
                             role = "assistant",
                             content = assistantContent,
+                            reasoning = assistantReasoning,
                             toolCallId = null,
                             toolCallsJson = if (normalizedCalls.isNotEmpty())
                                 json.encodeToString(normalizedCalls) else null,
@@ -212,7 +261,7 @@ class AgentOrchestrator(
 
                 if (normalizedCalls.isEmpty()) {
                     textOnlyTurns++
-                    val body = assistantContent ?: ""
+                    val body = assistantContent ?: reasoning
                     val asksQuestion = body.trimEnd().endsWith("?")
                     val looksDone = Regex(
                         "\\b(done|complete|finished|all set|that's it)\\b",
@@ -249,6 +298,7 @@ class AgentOrchestrator(
                             threadId = threadId,
                             role = "tool",
                             content = truncate(result.asText(), 20_000),
+                            reasoning = null,
                             toolCallId = tc.id,
                             toolCallsJson = null,
                             parentMessageId = assistantId,
@@ -258,7 +308,9 @@ class AgentOrchestrator(
                         )
                     )
                     if (tc.name == "core.finish_task" && result.isSuccess) {
-                        db.threadDao().updateReport(threadId, truncate(result.asText(), 20_000))
+                        val reportJson = result.asText()
+                        db.threadDao().updateReport(threadId, truncate(reportJson, 20_000))
+                        insertVisibleReport(threadId, taskId, reportJson)
                         finished = true
                         break
                     }
@@ -316,6 +368,7 @@ class AgentOrchestrator(
             moduleRegistry = moduleRegistry,
             moduleLogStore = moduleLogStore,
             appContext = appContext,
+            runWorker = { workerId -> run(workerId) { } },
         )
 
         val start = System.currentTimeMillis()
@@ -361,9 +414,15 @@ class AgentOrchestrator(
             appendLine("# Autonomy")
             appendLine("- Work autonomously. Do not stop between steps to ask \"should I continue?\" — just continue.")
             appendLine("- Only stop by calling core_finish_task (task complete) or by asking a specific question the user must answer. If asking, do NOT call core_finish_task.")
-            appendLine("- IMPORTANT: you MUST call core_finish_task when the task is complete. Without it the user sees your last text message and no completion marker.")
+            appendLine("- IMPORTANT: you MUST call core_finish_task when the task is complete. Without it the user sees your last text message and no completion marker. The finish_task report is what the user sees as the answer.")
             appendLine("- If a file is too large for one message, call core_append_file repeatedly in the same run (~5,000 chars per call is safe).")
             appendLine("- The app may nudge you with \"[auto] Continue.\" if you paused without finishing — pick up where you left off or call core_finish_task.")
+            appendLine()
+            appendLine("# Threads and workers")
+            appendLine("- You can delegate a self-contained subtask to a fresh context window with core_spawn_worker. It creates a WORKER thread that runs its own agent loop with its own messages, then returns a report to you (you never see its message history, only its report).")
+            appendLine("- Use a worker when: (a) the subtask would flood your context (long file reads, many tool calls), (b) you want to try a plan and report back, or (c) the subtask is separable. Workers see the same project folder and tools you do.")
+            appendLine("- The user can open any worker thread from the Threads list and add comments — this is how they steer a worker that went the wrong way or ask it a follow-up. When you get a report from a worker, the user may reply in that worker's thread later, which re-runs the worker with the comment appended.")
+            appendLine("- Do NOT use spawn_worker for trivial tasks (one tool call). Overhead is real: a worker has a full LLM loop and its own messages. Use your own tools for anything you can do in 1–3 calls.")
             appendLine()
             appendLine("# How to handle large files")
             appendLine("- core_read_file returns a chunk by default (20K chars). For larger files, call it repeatedly with offset=20000, offset=40000, etc. The response tells you the total length.")
@@ -409,7 +468,7 @@ class AgentOrchestrator(
             appendLine("Always size the renderer to window.innerWidth/innerHeight and update on resize.")
             appendLine()
             appendLine("# Finishing")
-            appendLine("When done, call core_finish_task with a concise report.")
+            appendLine("When done, call core_finish_task with a concise report. The report's summary is what the user sees as your answer, so write it as a complete short answer, not a pointer.")
             appendLine("Keep the final user-facing reply to 1–3 sentences. Don't narrate intermediate steps.")
             appendLine("After writing a web app or game, call core_run_preview so the user sees it.")
             appendLine()
