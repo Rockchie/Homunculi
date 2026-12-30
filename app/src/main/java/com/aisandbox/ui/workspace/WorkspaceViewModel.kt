@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkspaceViewModel(
     private val projectId: String,
+    private val requestedThreadId: String = "",
     private val projects: ProjectRepository,
     private val threads: ThreadRepository,
     private val orchestrator: AgentOrchestrator,
@@ -87,7 +88,10 @@ class WorkspaceViewModel(
         viewModelScope.launch {
             val p = projects.getById(projectId)
             _project.value = p
-            if (p != null) _thread.value = threads.getById(p.rootThreadId)
+            val tid = requestedThreadId.ifEmpty { p?.rootThreadId ?: "" }
+            if (tid.isNotEmpty()) {
+                _thread.value = threads.getById(tid)
+            }
             _loaded.value = true
         }
     }
@@ -117,150 +121,3 @@ class WorkspaceViewModel(
             }
             _localRunning.value = true
             WorkSessionService.start(appContext)
-            try {
-                orchestrator.submitUserMessage(t.id, text) { event ->
-                    when (event) {
-                        is OrchestratorEvent.ToolCallStarted -> _pendingTool.value = event.toolId
-                        is OrchestratorEvent.ToolCallFinished -> {
-                            _pendingTool.value = null
-                            if (event.success) {
-                                _refreshTick.update { it + 1 }
-                                val isFileMutation = event.toolId in setOf(
-                                    "core.write_file",
-                                    "core.edit_file",
-                                    "core.create_directory",
-                                    "core.delete_file",
-                                    "core.unzip",
-                                    "core.append_file",
-                                )
-                                if (isFileMutation && previewManager.sessions.value[projectId] != null) {
-                                    val uri = _project.value?.folderUri
-                                    if (uri != null) {
-                                        viewModelScope.launch {
-                                            try { previewManager.refreshPreview(projectId, uri) } catch (_: Throwable) { }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        is OrchestratorEvent.Completed -> {
-                            _pendingTool.value = null
-                            _refreshTick.update { it + 1 }
-                        }
-                        is OrchestratorEvent.Error -> {
-                            _error.value = event.message
-                            _pendingTool.value = null
-                        }
-                        else -> {}
-                    }
-                }
-            } catch (t: Throwable) {
-                if (t !is kotlinx.coroutines.CancellationException) {
-                    _error.value = t.message ?: "run failed"
-                }
-                _pendingTool.value = null
-            } finally {
-                _localRunning.value = false
-                WorkSessionService.stop(appContext)
-            }
-        }
-    }
-
-    fun stop() {
-        currentJob?.cancel()
-        currentJob = null
-        _pendingTool.value = null
-    }
-
-    fun clearError() { _error.value = null }
-
-    fun handleConsoleLog(line: String) {
-        previewManager.appendConsoleLog(projectId, line)
-        _consoleLogs.update { (it + line).takeLast(200) }
-    }
-
-    fun clearConsoleLogs() {
-        previewManager.getConsoleLogs(projectId, true)
-        _consoleLogs.value = emptyList()
-    }
-
-    fun startPreview() {
-        val uri = _project.value?.folderUri ?: return
-        viewModelScope.launch {
-            try {
-                previewManager.startPreview(projectId, uri)
-                    .onFailure { _error.value = it.message ?: "preview failed" }
-            } catch (t: Throwable) {
-                _error.value = t.message ?: "preview failed"
-            }
-        }
-    }
-
-    fun startPreviewWithEntry(entry: String) {
-        val uri = _project.value?.folderUri ?: return
-        viewModelScope.launch {
-            try {
-                previewManager.startPreview(projectId, uri, entry)
-                    .onFailure { _error.value = it.message ?: "preview failed" }
-            } catch (t: Throwable) {
-                _error.value = t.message ?: "preview failed"
-            }
-        }
-    }
-
-    fun setPreviewEntry(path: String) {
-        previewManager.setEntry(projectId, path)
-    }
-
-    fun stopPreview() {
-        previewManager.stopPreview(projectId)
-    }
-
-    fun refreshPreview() {
-        val uri = _project.value?.folderUri ?: return
-        viewModelScope.launch {
-            try { previewManager.refreshPreview(projectId, uri) } catch (_: Throwable) { }
-        }
-    }
-
-    fun refreshFiles() {
-        _refreshTick.update { it + 1 }
-    }
-
-    fun exportFile(sourceRelativePath: String, destUri: Uri, onDone: (Boolean) -> Unit = {}) {
-        val folder = _project.value?.folderUri ?: return
-        viewModelScope.launch {
-            val ok = safBroker.exportFile(Uri.parse(folder), sourceRelativePath, destUri)
-            onDone(ok)
-        }
-    }
-
-    suspend fun listFiles(uri: Uri, path: String): List<String> = safBroker.listFiles(uri, path)
-    suspend fun readFile(uri: Uri, path: String): String? =
-        safBroker.readFile(uri, path)?.let { String(it, Charsets.UTF_8) }
-    suspend fun writeFile(uri: Uri, path: String, content: String): Boolean =
-        safBroker.writeFile(uri, path, content.toByteArray(Charsets.UTF_8))
-
-    suspend fun findRecentFiles(days: Int = 7, limit: Int = 5): List<FileEntry> {
-        val folder = _project.value?.folderUri ?: return emptyList()
-        val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
-        val all = mutableListOf<FileEntry>()
-        val skip = setOf("node_modules", ".git", ".idea", "__macosx")
-        suspend fun walk(path: String, depth: Int) {
-            if (depth > 4) return
-            val entries = try { safBroker.listFilesDetailed(Uri.parse(folder), path) } catch (_: Throwable) { emptyList() }
-            for (e in entries) {
-                if (e.isDirectory) {
-                    if (e.name.lowercase() in skip) continue
-                    walk(e.relativePath, depth + 1)
-                } else {
-                    all += e
-                }
-            }
-        }
-        walk("", 0)
-        return all.filter { it.lastModified > cutoff }
-            .sortedByDescending { it.lastModified }
-            .take(limit)
-    }
-}
