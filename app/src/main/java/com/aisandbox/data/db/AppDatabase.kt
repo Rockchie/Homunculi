@@ -20,7 +20,7 @@ class Converters {
         ProviderConfigEntity::class, AgentEntity::class,
         UserPreferenceEntity::class, ProjectMemoryEntity::class, ToolUsageEventEntity::class,
     ],
-    version = 1, exportSchema = false,
+    version = 2, exportSchema = false,
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
