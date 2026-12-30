@@ -18,15 +18,27 @@ interface ProjectDao {
 interface ThreadDao {
     @Query("SELECT * FROM threads WHERE projectId = :projectId AND kind != 'WORKER' ORDER BY updatedAt DESC")
     fun observeVisibleForProject(projectId: String): Flow<List<ThreadEntity>>
+
+    @Query("SELECT * FROM threads WHERE projectId = :projectId ORDER BY createdAt ASC")
+    fun observeAllForProject(projectId: String): Flow<List<ThreadEntity>>
+
     @Query("SELECT * FROM threads WHERE projectId = :projectId")
     suspend fun getAllForProject(projectId: String): List<ThreadEntity>
+
     @Query("SELECT * FROM threads WHERE id = :id")
     suspend fun getById(id: String): ThreadEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(thread: ThreadEntity)
+
     @Query("UPDATE threads SET status = :status, updatedAt = :now WHERE id = :id")
     suspend fun updateStatus(id: String, status: ThreadStatus, now: Long = System.currentTimeMillis())
+
     @Query("UPDATE threads SET report = :report, updatedAt = :now WHERE id = :id")
     suspend fun updateReport(id: String, report: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE threads SET title = :title, updatedAt = :now WHERE id = :id")
+    suspend fun updateTitle(id: String, title: String, now: Long = System.currentTimeMillis())
+
     @Delete suspend fun delete(thread: ThreadEntity)
 }
 
@@ -34,6 +46,7 @@ interface ThreadDao {
 interface MessageDao {
     @Query(
         "SELECT id, threadId, role, substr(content, 1, 8000) AS content, " +
+        "substr(reasoning, 1, 8000) AS reasoning, " +
         "toolCallId, substr(toolCallsJson, 1, 4000) AS toolCallsJson, " +
         "parentMessageId, taskId, seq, createdAt " +
         "FROM messages WHERE threadId = :threadId ORDER BY seq ASC"
@@ -42,6 +55,7 @@ interface MessageDao {
 
     @Query(
         "SELECT id, threadId, role, substr(content, 1, 100000) AS content, " +
+        "substr(reasoning, 1, 100000) AS reasoning, " +
         "toolCallId, substr(toolCallsJson, 1, 200000) AS toolCallsJson, " +
         "parentMessageId, taskId, seq, createdAt " +
         "FROM messages WHERE threadId = :threadId ORDER BY seq ASC"
