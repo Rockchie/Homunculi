@@ -75,11 +75,14 @@ fun WorkspaceScreen(
     val folderUri = project?.folderUri
     var showConsole by remember { mutableStateOf(false) }
 
-    /* The system back gesture goes one page back (to the list you came from)
-       instead of finishing the activity. A screen composed inside this one —
-       the artifact overlay in ChatPane, for instance — registers its own
-       handler later and therefore wins, which is the order we want. */
-    BackHandler(enabled = paneMode != WorkspacePaneMode.FULLSCREEN && !fullscreen) { onBack() }
+    /* The system back gesture goes one page back instead of finishing the
+       activity: out of fullscreen first, otherwise back to the list you came
+       from. A screen composed inside this one — the artifact overlay in
+       ChatPane, for instance — registers its own handler later and therefore
+       wins, which is the order we want. */
+    BackHandler(enabled = paneMode != WorkspacePaneMode.FULLSCREEN) {
+        if (fullscreen) onToggleFullscreen() else onBack()
+    }
 
     var autoStarted by remember(projectId, initialEntry) { mutableStateOf(false) }
     LaunchedEffect(paneMode, folderUri, previewSession) {
