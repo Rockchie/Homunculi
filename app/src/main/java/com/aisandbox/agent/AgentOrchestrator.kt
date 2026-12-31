@@ -18,17 +18,21 @@ import com.aisandbox.tools.ToolResult
 import com.aisandbox.tools.asText
 import com.aisandbox.tools.builtin.WorkerReport
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class RunState(
     val threadId: String,
@@ -66,6 +70,21 @@ class AgentOrchestrator(
        read on every turn build and written when a compaction succeeds. */
     private val compactionStore = CompactionStore(appContext)
     private val compactor = ContextCompactor(db, compactionStore)
+
+    /* The approval gate. A tool with approvalRequired does not run until the
+       user says yes: the request waits here for the card in the chat, while the
+       loop itself suspends on a CompletableDeferred keyed by the approval id. */
+    private val _pendingApprovals = MutableStateFlow<Map<String, PendingApproval>>(emptyMap())
+    val pendingApprovals: StateFlow<Map<String, PendingApproval>> = _pendingApprovals
+    private val approvalWaiters = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+
+    /* Answers an outstanding request: the card goes away and the suspended
+       executeTool resumes with the user's decision. Safe to call twice, or for
+       an id that is already gone. */
+    fun resolveApproval(id: String, approved: Boolean) {
+        _pendingApprovals.update { it - id }
+        approvalWaiters.remove(id)?.complete(approved)
+    }
 
     private fun truncate(s: String, max: Int): String =
         if (s.length <= max) s else s.take(max) + "\n... [truncated]"
@@ -375,6 +394,42 @@ class AgentOrchestrator(
             return ToolResult.Error("invalid args JSON: ${t.message}")
         }
 
+        /* The gate: a tool that changes things for real waits here for the user.
+           The loop is suspended — isRunning stays true — until the card in the
+           chat answers. The finally drops the request on every exit path, so a
+           cancelled run cannot leave a card behind, and CancellationException
+           propagates out of withTimeoutOrNull as it should. */
+        if (tool.approvalRequired) {
+            val approvalId = UUID.randomUUID().toString()
+            val waiter = CompletableDeferred<Boolean>()
+            approvalWaiters[approvalId] = waiter
+            _pendingApprovals.update {
+                it + (
+                    approvalId to PendingApproval(
+                        id = approvalId,
+                        toolId = tool.id,
+                        argsJson = truncate(tc.argumentsJson, 400),
+                        reason = "This tool writes to your project folder and needs your approval first.",
+                    )
+                )
+            }
+            onEvent(OrchestratorEvent.ApprovalRequested(approvalId, tool.id))
+            val approved: Boolean? = try {
+                withTimeoutOrNull(APPROVAL_TIMEOUT_MS) { waiter.await() }
+            } finally {
+                approvalWaiters.remove(approvalId)
+                _pendingApprovals.update { it - approvalId }
+            }
+            onEvent(OrchestratorEvent.ApprovalResolved(approvalId, approved == true))
+            if (approved != true) {
+                onEvent(OrchestratorEvent.ToolCallFinished(tool.id, false, 0L))
+                return ToolResult.Error(
+                    if (approved == null) "approval timed out for ${tool.id}"
+                    else "user denied: ${tool.id}"
+                )
+            }
+        }
+
         val ctx = ToolContext(
             taskId = taskId,
             threadId = threadId,
@@ -664,5 +719,9 @@ class AgentOrchestrator(
 
     companion object {
         private const val TAG = "Homunculi"
+
+        /* Five minutes for the user to answer an approval card before the tool
+           is given up on, so an approval nobody taps cannot hang the run. */
+        private const val APPROVAL_TIMEOUT_MS = 5 * 60 * 1000L
     }
 }

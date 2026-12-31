@@ -53,6 +53,7 @@ fun ChatPane(
     val loaded by vm.loaded.collectAsState()
     val draft by vm.draft.collectAsState()
     val allThreads by vm.allThreads.collectAsState()
+    val pendingApprovals by vm.pendingApprovals.collectAsState()
     val listState = rememberLazyListState()
 
     /* An artifact tapped in the chat opens the preview OVER the chat, with a
@@ -272,6 +273,22 @@ fun ChatPane(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        /* A tool that needs approval suspends the run right there in the middle
+           of the loop — isRunning is still true — so the card sits outside the
+           message list, above the composer, where the "Thinking…" row cannot
+           hide it and the scroll logic is untouched. */
+        if (pendingApprovals.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth()) {
+                pendingApprovals.values.forEach { pending ->
+                    ApprovalCard(
+                        pending = pending,
+                        onApprove = { vm.resolveApproval(pending.id, true) },
+                        onDeny = { vm.resolveApproval(pending.id, false) },
+                    )
                 }
             }
         }

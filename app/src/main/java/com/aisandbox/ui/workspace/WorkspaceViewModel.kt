@@ -9,6 +9,7 @@ import com.aisandbox.agent.AgentOrchestrator
 import com.aisandbox.agent.CheckpointMeta
 import com.aisandbox.agent.CheckpointStore
 import com.aisandbox.agent.OrchestratorEvent
+import com.aisandbox.agent.PendingApproval
 import com.aisandbox.data.ProjectRepository
 import com.aisandbox.data.ThreadRepository
 import com.aisandbox.data.db.AppDatabase
@@ -58,6 +59,12 @@ class WorkspaceViewModel(
 
     private val _pendingTool = MutableStateFlow<String?>(null)
     val pendingTool: StateFlow<String?> = _pendingTool.asStateFlow()
+
+    /* The orchestrator's outstanding approval requests, one per gated tool call.
+       While one is up the run is suspended — isRunning is still true — so the
+       card in the chat stays live, and resolveApproval is the only way it
+       answers. */
+    val pendingApprovals: StateFlow<Map<String, PendingApproval>> = orchestrator.pendingApprovals
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
@@ -182,6 +189,12 @@ class WorkspaceViewModel(
                                 }
                             }
                         }
+                        /* A gated tool has stopped the loop until the user
+                           answers. The card above the composer reads
+                           pendingApprovals straight off the orchestrator, so
+                           here we only keep the pending label right. */
+                        is OrchestratorEvent.ApprovalRequested -> _pendingTool.value = event.toolId
+                        is OrchestratorEvent.ApprovalResolved -> Unit
                         is OrchestratorEvent.Completed -> {
                             _pendingTool.value = null
                             _refreshTick.update { it + 1 }
@@ -219,6 +232,8 @@ class WorkspaceViewModel(
                     when (event) {
                         is OrchestratorEvent.ToolCallStarted -> _pendingTool.value = event.toolId
                         is OrchestratorEvent.ToolCallFinished -> _pendingTool.value = null
+                        is OrchestratorEvent.ApprovalRequested -> _pendingTool.value = event.toolId
+                        is OrchestratorEvent.ApprovalResolved -> Unit
                         is OrchestratorEvent.Completed -> {
                             _pendingTool.value = null
                             _refreshTick.update { it + 1 }
@@ -246,6 +261,12 @@ class WorkspaceViewModel(
         currentJob?.cancel()
         currentJob = null
         _pendingTool.value = null
+    }
+
+    /* Answers an approval card: the orchestrator resumes (or drops) the gated
+       tool call and the run carries on. */
+    fun resolveApproval(id: String, approved: Boolean) {
+        orchestrator.resolveApproval(id, approved)
     }
 
     fun clearError() { _error.value = null }
