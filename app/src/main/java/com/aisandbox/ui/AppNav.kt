@@ -28,7 +28,6 @@ import com.aisandbox.ui.modules.ModulesScreen
 import com.aisandbox.ui.projects.ProjectListViewModel
 import com.aisandbox.ui.settings.ProviderConfigScreen
 import com.aisandbox.ui.shell.VerticalResizeHandle
-import com.aisandbox.ui.threads.ThreadsScreen
 import com.aisandbox.ui.workspace.WorkspacePaneMode
 import com.aisandbox.ui.workspace.WorkspaceScreen
 import design.forge.ForgeBottomNav
@@ -39,10 +38,8 @@ import design.forge.forgeColors
 enum class AppTab(val label: String, val icon: ImageVector) {
     CHAT("Chat", Icons.Rounded.Chat),
     PROJECTS("Projects", Icons.Rounded.Folder),
-    CODE("Code", Icons.Rounded.Code),
     ARTIFACTS("Artifacts", Icons.Rounded.Extension),
     MODULES("Modules", Icons.Rounded.Widgets),
-    THREADS("Threads", Icons.Rounded.AccountTree),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,25 +131,6 @@ fun AppNav(container: AppContainer) {
                             fullscreen = false,
                         )
                     }
-                    AppTab.CODE -> if (activeProject == null) {
-                        ProjectPickerScreen(
-                            title = "Code",
-                            projects = projects,
-                            onSelect = { activeProjectId = it },
-                            onSettings = { settingsOpen = true },
-                        )
-                    } else {
-                        WorkspaceScreen(
-                            projectId = activeProject.id,
-                            onBack = { activeProjectId = null },
-                            container = container,
-                            paneMode = WorkspacePaneMode.PREVIEW_ONLY,
-                            chatOpen = chatOpen,
-                            onToggleChat = { chatOpen = !chatOpen },
-                            onToggleFullscreen = { fullscreen = true },
-                            fullscreen = false,
-                        )
-                    }
                     AppTab.ARTIFACTS -> if (activeProject == null) {
                         ProjectPickerScreen(
                             title = "Artifacts",
@@ -168,7 +146,6 @@ fun AppNav(container: AppContainer) {
                         )
                     }
                     AppTab.MODULES -> ModulesScreen(container = container)
-                    AppTab.THREADS -> ThreadsScreen(container = container)
                 }
             }
             ForgeBottomNav(
@@ -243,13 +220,6 @@ private fun ExpandedLayout(
         return
     }
 
-    if (tab == AppTab.THREADS) {
-        Box(Modifier.fillMaxSize()) {
-            ThreadsScreen(container = container)
-        }
-        return
-    }
-
     var listWidth by remember { mutableFloatStateOf(300f) }
 
     Row(Modifier.fillMaxSize()) {
@@ -264,10 +234,8 @@ private fun ExpandedLayout(
                             when (tab) {
                                 AppTab.CHAT -> "Chats"
                                 AppTab.PROJECTS -> "Projects"
-                                AppTab.CODE -> "Code"
                                 AppTab.ARTIFACTS -> "Artifacts"
                                 AppTab.MODULES -> "Modules"
-                                AppTab.THREADS -> "Threads"
                             },
                             style = MaterialTheme.typography.title,
                             color = c.text,
@@ -305,10 +273,8 @@ private fun ExpandedLayout(
                                             when (tab) {
                                                 AppTab.CHAT -> Icons.Rounded.Chat
                                                 AppTab.PROJECTS -> Icons.Rounded.Folder
-                                                AppTab.CODE -> Icons.Rounded.Code
                                                 AppTab.ARTIFACTS -> Icons.Rounded.Extension
                                                 AppTab.MODULES -> Icons.Rounded.Widgets
-                                                AppTab.THREADS -> Icons.Rounded.AccountTree
                                             },
                                             contentDescription = null,
                                             tint = c.textMuted,
@@ -354,7 +320,7 @@ private fun ExpandedLayout(
                         container = container,
                         paneMode = WorkspacePaneMode.CHAT_ONLY,
                     )
-                    AppTab.PROJECTS, AppTab.CODE -> WorkspaceScreen(
+                    AppTab.PROJECTS -> WorkspaceScreen(
                         projectId = activeProject.id,
                         onBack = { onSelectProject(null) },
                         container = container,
@@ -369,7 +335,6 @@ private fun ExpandedLayout(
                         container = container,
                     )
                     AppTab.MODULES -> { }
-                    AppTab.THREADS -> { }
                 }
             }
         }
