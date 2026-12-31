@@ -1,6 +1,7 @@
 package com.aisandbox.ui.artifacts
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -87,6 +88,8 @@ fun ArtifactsScreen(
     }
 
     if (openHtmlPath != null) {
+        // Back gesture returns to the artifact list, not out of the app.
+        BackHandler { openHtmlPath = null }
         Box(Modifier.fillMaxSize()) {
             WorkspaceScreen(
                 projectId = project.id,
@@ -97,6 +100,7 @@ fun ArtifactsScreen(
                 onToggleChat = {},
                 onToggleFullscreen = {},
                 fullscreen = false,
+                initialEntry = openHtmlPath,
             )
         }
         return

@@ -39,6 +39,7 @@ fun WorkspaceScreen(
     onToggleChat: () -> Unit = {},
     onToggleFullscreen: () -> Unit = {},
     fullscreen: Boolean = false,
+    initialEntry: String? = null,
 ) {
     val vmKey = "ws:$projectId:${threadId ?: "root"}"
     val vm: WorkspaceViewModel = viewModel(
@@ -80,7 +81,7 @@ fun WorkspaceScreen(
        handler later and therefore wins, which is the order we want. */
     BackHandler(enabled = paneMode != WorkspacePaneMode.FULLSCREEN && !fullscreen) { onBack() }
 
-    var autoStarted by remember(projectId) { mutableStateOf(false) }
+    var autoStarted by remember(projectId, initialEntry) { mutableStateOf(false) }
     LaunchedEffect(paneMode, folderUri, previewSession) {
         if (paneMode == WorkspacePaneMode.PREVIEW_ONLY &&
             folderUri != null &&
@@ -88,7 +89,9 @@ fun WorkspaceScreen(
             !autoStarted
         ) {
             autoStarted = true
-            vm.startPreview()
+            // An artifact tapped elsewhere names its own entry, so the preview
+            // opens that page rather than whatever auto-detection found.
+            if (initialEntry != null) vm.startPreviewWithEntry(initialEntry) else vm.startPreview()
         }
     }
 

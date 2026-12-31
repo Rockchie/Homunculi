@@ -1,5 +1,6 @@
 package com.aisandbox.ui.threads
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,6 +46,11 @@ fun ThreadsScreen(container: AppContainer) {
 
     val pid = projectId
     val tid = threadId
+
+    /* Back gesture: thread -> thread tree -> project picker, then out. The
+       open chat registers its own handler later and wins while it is showing. */
+    BackHandler(enabled = tid != null) { threadId = null }
+    BackHandler(enabled = pid != null && tid == null) { projectId = null }
 
     if (pid == null) {
         ThreadProjectPicker(

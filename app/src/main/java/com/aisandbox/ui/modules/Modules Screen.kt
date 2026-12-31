@@ -8,6 +8,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +42,8 @@ fun ModulesScreen(container: AppContainer) {
 
     val active = openModule
     if (active != null) {
+        // Back gesture closes the module instead of the app.
+        BackHandler { openModule = null }
         ModuleHostScreen(
             module = active,
             container = container,
