@@ -179,6 +179,12 @@ private fun ThreadTreeContent(
         .observeAllForProject(project.id)
         .collectAsState(initial = emptyList())
 
+    /* Live run state, not the persisted status column. A thread killed by
+       process death mid-run stays RUNNING in the DB, which would leave a
+       spinner (and the blue dot) turning forever; the in-memory run state is
+       the truth about what is running right now. */
+    val runStates by container.orchestrator.runStates.collectAsState()
+
     Column(
         Modifier
             .fillMaxSize()
@@ -231,6 +237,7 @@ private fun ThreadTreeContent(
                     ThreadTreeItem(
                         thread = thread,
                         depth = depth,
+                        running = runStates[thread.id]?.isRunning == true,
                         onClick = { onSelectThread(thread.id) },
                     )
                 }
@@ -256,6 +263,7 @@ private fun buildThreadTree(threads: List<ThreadEntity>): List<Pair<ThreadEntity
 private fun ThreadTreeItem(
     thread: ThreadEntity,
     depth: Int,
+    running: Boolean,
     onClick: () -> Unit,
 ) {
     val c = forgeColors
@@ -304,12 +312,10 @@ private fun ThreadTreeItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                // Working spinner: thread.status is flipped to RUNNING by
-                // AgentOrchestrator.run() per threadId and observeAllForProject
-                // re-emits on the update, so a worker spawned mid-run spins here
-                // without opening it. Per-thread status means a finishing worker
-                // cannot clear its parent's spinner.
-                if (thread.status == ThreadStatus.RUNNING) {
+                // Working spinner: driven by the orchestrator's live run state
+                // per threadId, so a worker spawned mid-run spins here without
+                // opening it — and a finishing worker cannot clear its parent's.
+                if (running) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
