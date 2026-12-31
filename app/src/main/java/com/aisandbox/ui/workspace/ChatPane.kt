@@ -88,13 +88,27 @@ fun ChatPane(
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Text(
-                    if (loaded) (thread?.title ?: project?.name ?: "Conversation") else " ",
-                    style = MaterialTheme.typography.title,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (loaded) (thread?.title ?: project?.name ?: "Conversation") else " ",
+                        style = MaterialTheme.typography.title,
+                        color = c.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    // Working spinner next to the chat title. Driven by
+                    // vm.isRunning, which is per threadId (orchestrator.runStates),
+                    // so a finishing worker never clears its parent's spinner.
+                    if (loaded && isRunning) {
+                        Spacer(Modifier.width(8.dp))
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = c.textMuted,
+                        )
+                    }
+                }
                 Text(
                     when {
                         !loaded -> "Loading…"
