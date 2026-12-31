@@ -22,6 +22,11 @@ interface ThreadDao {
     @Query("SELECT * FROM threads WHERE projectId = :projectId ORDER BY createdAt ASC")
     fun observeAllForProject(projectId: String): Flow<List<ThreadEntity>>
 
+    /* One thread, watched. The workspace screen used to read its thread once in
+       init, so status (and the Done/Paused line) never updated live. */
+    @Query("SELECT * FROM threads WHERE id = :id")
+    fun observeById(id: String): Flow<ThreadEntity?>
+
     @Query("SELECT * FROM threads WHERE projectId = :projectId")
     suspend fun getAllForProject(projectId: String): List<ThreadEntity>
 
