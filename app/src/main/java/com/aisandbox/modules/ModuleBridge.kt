@@ -6,6 +6,7 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
+import com.aisandbox.security.CredentialStore
 
 class ModuleBridge(
     private val moduleId: String,
@@ -13,6 +14,7 @@ class ModuleBridge(
     private val storage: ModuleStorage,
     private val agentProxy: ModuleAgentProxy,
     private val logStore: ModuleLogStore,
+    private val credentials: CredentialStore,
     private val context: Context,
     private val mainHandler: Handler,
     private val webViewProvider: () -> WebView?,
@@ -51,6 +53,33 @@ class ModuleBridge(
         if (ModulePermission.STORAGE_WRITE !in permissions) return false
         storage.set(moduleId, key, value)
         return true
+    }
+
+    /* Hand a secret to the encrypted vault under a ref, so the agent's
+       core.http_request can use it without the secret ever being shown to the
+       agent. Deliberately write-only: there is no matching getter, so a module
+       can never read a credential back out. The value is never logged. */
+    @JavascriptInterface
+    fun storeCredential(ref: String, value: String): Boolean {
+        if (ModulePermission.CREDENTIALS_WRITE !in permissions) return false
+        val name = ref.trim()
+        val secret = value.trim()
+        if (name.isEmpty() || secret.isEmpty()) return false
+        if (!name.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }) return false
+        return try {
+            credentials.put(name, secret)
+            logStore.append(moduleId, "[bridge] credential stored: $name")
+            true
+        } catch (t: Throwable) {
+            logStore.append(moduleId, "[bridge] credential store failed: ${t.message}")
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun hasCredential(ref: String): Boolean {
+        if (ModulePermission.CREDENTIALS_WRITE !in permissions) return false
+        return try { credentials.has(ref.trim()) } catch (_: Throwable) { false }
     }
 
     @JavascriptInterface
