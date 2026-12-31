@@ -1,5 +1,6 @@
 package com.aisandbox.ui.workspace
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -26,7 +28,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
 import com.aisandbox.data.db.ThreadStatus
+import com.aisandbox.ui.preview.PreviewPane
 import design.forge.forgeColors
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Composable
 fun ChatPane(
@@ -45,6 +53,17 @@ fun ChatPane(
     val loaded by vm.loaded.collectAsState()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+
+    /* An artifact tapped in the chat opens the preview OVER the chat, with a
+       back arrow top-left. The system back gesture closes it too, rather than
+       leaving the app. */
+    var openArtifact by remember(vm) { mutableStateOf<String?>(null) }
+    val artifactPath = openArtifact
+    if (artifactPath != null) {
+        BackHandler { openArtifact = null }
+        ArtifactOverlay(vm = vm, path = artifactPath, onClose = { openArtifact = null })
+        return
+    }
 
     val visibleMessages = remember(messages) {
         messages.filter { m ->
@@ -177,7 +196,7 @@ fun ChatPane(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(visibleMessages, key = { it.id }) { msg ->
-                        MessageRow(msg)
+                        MessageRow(msg, onOpenArtifact = { openArtifact = it })
                     }
                     if (isRunning) {
                         item(key = "running") {
@@ -265,11 +284,142 @@ fun ChatPane(
 }
 
 @Composable
-private fun MessageRow(msg: MessageEntity) {
-    when {
-        msg.role == "tool" -> ToolResultCard(msg)
-        msg.role == "assistant" -> AssistantRow(msg)
-        else -> UserBubble(msg)
+private fun MessageRow(msg: MessageEntity, onOpenArtifact: (String) -> Unit) {
+    val artifacts = remember(msg.id) { artifactPathsFrom(msg) }
+    Column {
+        when {
+            msg.role == "tool" -> ToolResultCard(msg)
+            msg.role == "assistant" -> AssistantRow(msg)
+            else -> UserBubble(msg)
+        }
+        artifacts.forEach { path ->
+            ArtifactChip(path = path, onOpen = { onOpenArtifact(path) })
+        }
+    }
+}
+
+/* An HTML file the agent wrote in this turn, found from the tool call itself:
+   no extra bookkeeping, and it survives a restart because the message row is
+   the source of truth. */
+private fun artifactPathsFrom(msg: MessageEntity): List<String> {
+    val raw = msg.toolCallsJson ?: return emptyList()
+    return try {
+        val json = Json { ignoreUnknownKeys = true; isLenient = true }
+        val arr = json.parseToJsonElement(raw).jsonArray
+        arr.mapNotNull { el ->
+            val obj = el.jsonObject
+            val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (!name.contains("write_file")) return@mapNotNull null
+            val argsRaw = obj["argumentsJson"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val path = try {
+                json.parseToJsonElement(argsRaw).jsonObject["path"]?.jsonPrimitive?.contentOrNull
+            } catch (t: Throwable) { null }
+            when {
+                path == null -> null
+                path.endsWith(".html", ignoreCase = true) -> path
+                path.endsWith(".htm", ignoreCase = true) -> path
+                else -> null
+            }
+        }.distinct()
+    } catch (t: Throwable) {
+        emptyList()
+    }
+}
+
+@Composable
+private fun ArtifactChip(path: String, onOpen: () -> Unit) {
+    val c = forgeColors
+    Surface(
+        onClick = onOpen,
+        color = c.surfaceSunken,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.Web,
+                contentDescription = null,
+                tint = c.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    path.substringAfterLast('/'),
+                    style = MaterialTheme.typography.title,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Artifact · tap to open",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textMuted)
+        }
+    }
+}
+
+@Composable
+private fun ArtifactOverlay(
+    vm: WorkspaceViewModel,
+    path: String,
+    onClose: () -> Unit,
+) {
+    val c = forgeColors
+    val session by vm.previewSession.collectAsState()
+    val logs by vm.consoleLogs.collectAsState()
+    val project by vm.project.collectAsState()
+    var showConsole by remember { mutableStateOf(false) }
+
+    LaunchedEffect(path) { vm.startPreviewWithEntry(path) }
+
+    Column(
+        Modifier.fillMaxSize().background(c.surfacePage)
+            .statusBarsPadding().navigationBarsPadding()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back to chat", tint = c.text)
+            }
+            Text(
+                path,
+                style = MaterialTheme.typography.title,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            IconButton(onClick = { showConsole = !showConsole }) {
+                Icon(
+                    Icons.Rounded.Terminal,
+                    contentDescription = "Console",
+                    tint = if (showConsole) c.text else c.textMuted,
+                )
+            }
+            IconButton(onClick = { vm.startPreviewWithEntry(path) }) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = c.textMuted)
+            }
+        }
+        HorizontalDivider(color = c.border)
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            PreviewPane(
+                session = session,
+                hasFolder = project?.folderUri != null,
+                consoleLogs = logs,
+                showConsole = showConsole,
+                onConsoleLog = vm::handleConsoleLog,
+                onStart = { vm.startPreviewWithEntry(path) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
