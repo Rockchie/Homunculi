@@ -11,6 +11,18 @@ data class ModuleManifest(
     val description: String = "",
     val entry: String = "interface.html",
     val permissions: List<String> = emptyList(),
+    val tools: List<ModuleToolDecl> = emptyList(),
+)
+
+/* A module can expose JS functions as agent tools. Declared here, registered
+   into the tool registry from ModuleRegistry.modules, executed by
+   ModuleToolBridge. Requires the "agent.tools" permission. */
+@Serializable
+data class ModuleToolDecl(
+    val name: String,
+    val description: String = "",
+    val parametersJson: String = """{"type":"object","properties":{}}""",
+    val handler: String = "",
 )
 
 object ModulePermission {
@@ -18,6 +30,7 @@ object ModulePermission {
     const val STORAGE_WRITE = "storage.write"
     const val AGENT_CHAT = "agent.chat"
     const val UI_TOAST = "ui.toast"
+    const val AGENT_TOOLS = "agent.tools"
 
-    val all = setOf(STORAGE_READ, STORAGE_WRITE, AGENT_CHAT, UI_TOAST)
+    val all = setOf(STORAGE_READ, STORAGE_WRITE, AGENT_CHAT, UI_TOAST, AGENT_TOOLS)
 }
