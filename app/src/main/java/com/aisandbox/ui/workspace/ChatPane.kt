@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aisandbox.agent.PreferenceProposal
 import com.aisandbox.data.db.MessageEntity
 import com.aisandbox.data.db.ThreadEntity
 import com.aisandbox.data.db.ThreadStatus
@@ -54,6 +55,8 @@ fun ChatPane(
     val draft by vm.draft.collectAsState()
     val allThreads by vm.allThreads.collectAsState()
     val pendingApprovals by vm.pendingApprovals.collectAsState()
+    val proposal by vm.proposal.collectAsState()
+    val distilling by vm.distilling.collectAsState()
     val listState = rememberLazyListState()
 
     /* An artifact tapped in the chat opens the preview OVER the chat, with a
@@ -289,6 +292,51 @@ fun ChatPane(
                         onApprove = { vm.resolveApproval(pending.id, true) },
                         onDeny = { vm.resolveApproval(pending.id, false) },
                     )
+                }
+            }
+        }
+
+        /* End of chat: the agent called core.finish_task and nothing is running,
+           so offer to fold what was learned into the master preferences. It
+           costs a model call, so it is an affordance rather than automatic, and
+           the result waits for Accept before anything is written. */
+        val proposed = proposal
+        if (!isRunning && thread?.status == ThreadStatus.DONE) {
+            when {
+                proposed != null -> PreferenceProposalCard(
+                    proposal = proposed,
+                    onAccept = vm::acceptProposal,
+                    onDismiss = vm::dismissProposal,
+                )
+                distilling -> Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = c.textMuted,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Looking for standing preferences…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textMuted,
+                    )
+                }
+                else -> Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Something to remember from this chat?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textMuted,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = vm::proposePreferences) { Text("Check", color = c.text) }
                 }
             }
         }
@@ -790,6 +838,113 @@ private fun ToolResultCard(msg: MessageEntity) {
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = if (isError) c.dangerText else c.text,
                 )
+            }
+        }
+    }
+}
+
+/* Same kind of decision as ApprovalCard, so the same look: the distilled
+   document is shown before it is written, and nothing touches the master
+   preferences row until Accept. */
+@Composable
+private fun PreferenceProposalCard(
+    proposal: PreferenceProposal,
+    onAccept: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = forgeColors
+    val clipboard = LocalClipboardManager.current
+    var expanded by remember(proposal.proposedContent) { mutableStateOf(false) }
+
+    val raw = proposal.proposedContent
+    val cap = if (expanded) 4000 else 600
+    val shown = if (raw.length > cap) raw.take(cap) + "\n…" else raw
+    val clippable = raw.length > 600
+
+    Surface(
+        color = c.primarySoft,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.Settings,
+                    contentDescription = null,
+                    tint = c.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Standing preferences",
+                    style = MaterialTheme.typography.title,
+                    color = c.text,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(
+                    onClick = { clipboard.setText(AnnotatedString(raw)) },
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy",
+                        tint = c.textMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+            if (proposal.rationale.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    proposal.rationale,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textMuted,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                color = c.surfaceSunken,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                SelectionContainer {
+                    Text(
+                        shown.ifBlank { "(empty document)" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.text,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+            if (clippable) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Show less" else "Show more", color = c.textMuted)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Written to your master preferences for every future chat.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textMuted,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(onClick = onDismiss) { Text("Dismiss", color = c.text) }
+                Spacer(Modifier.width(4.dp))
+                Button(
+                    onClick = onAccept,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.primary,
+                        contentColor = c.onPrimary,
+                    ),
+                ) { Text("Accept") }
             }
         }
     }

@@ -10,15 +10,19 @@ import com.aisandbox.agent.CheckpointMeta
 import com.aisandbox.agent.CheckpointStore
 import com.aisandbox.agent.OrchestratorEvent
 import com.aisandbox.agent.PendingApproval
+import com.aisandbox.agent.PreferenceDistiller
+import com.aisandbox.agent.PreferenceProposal
 import com.aisandbox.data.ProjectRepository
 import com.aisandbox.data.ThreadRepository
 import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.data.db.MessageEntity
 import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.data.db.ThreadEntity
+import com.aisandbox.data.db.UserPreferenceEntity
 import com.aisandbox.fs.FileEntry
 import com.aisandbox.fs.SafBroker
 import com.aisandbox.preview.PreviewManager
+import com.aisandbox.tools.builtin.UpdatePreferencesTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -89,6 +93,17 @@ class WorkspaceViewModel(
 
     private val _checkpoints = MutableStateFlow<List<CheckpointMeta>>(emptyList())
     val checkpoints: StateFlow<List<CheckpointMeta>> = _checkpoints.asStateFlow()
+
+    /* End-of-chat preference distillation. An offer, not a habit: the distiller
+       is only called when the user taps Check in the chat, and its answer sits
+       here until they Accept or Dismiss it. */
+    private val distiller = PreferenceDistiller(db, appContext)
+
+    private val _proposal = MutableStateFlow<PreferenceProposal?>(null)
+    val proposal: StateFlow<PreferenceProposal?> = _proposal.asStateFlow()
+
+    private val _distilling = MutableStateFlow(false)
+    val distilling: StateFlow<Boolean> = _distilling.asStateFlow()
 
     private var currentJob: Job? = null
 
@@ -270,6 +285,51 @@ class WorkspaceViewModel(
     }
 
     fun clearError() { _error.value = null }
+
+    /* "Something to remember from this chat?" — one model call that proposes a
+       new master preferences document. Nothing is written here: the proposal
+       waits for Accept on the card. NO_CHANGE comes back as a failure, which is
+       silence rather than an error. */
+    fun proposePreferences() {
+        val t = _thread.value ?: return
+        if (_distilling.value) return
+        _proposal.value = null
+        viewModelScope.launch {
+            _distilling.value = true
+            try {
+                _proposal.value = distiller.propose(t.id).getOrNull()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                _proposal.value = null
+            } finally {
+                _distilling.value = false
+            }
+        }
+    }
+
+    /* The only place a distilled document is written: a real upsert of the
+       master preferences row, same key core.update_preferences uses, replace
+       mode. That row is what the orchestrator injects into every chat. */
+    fun acceptProposal() {
+        val p = _proposal.value ?: return
+        viewModelScope.launch {
+            try {
+                db.userPreferenceDao().upsert(
+                    UserPreferenceEntity(
+                        UpdatePreferencesTool.MASTER_PREFERENCES_KEY,
+                        p.proposedContent,
+                        System.currentTimeMillis(),
+                    )
+                )
+                _proposal.value = null
+            } catch (t: Throwable) {
+                _error.value = t.message ?: "could not save preferences"
+            }
+        }
+    }
+
+    fun dismissProposal() { _proposal.value = null }
 
     fun handleConsoleLog(line: String) {
         previewManager.appendConsoleLog(projectId, line)
