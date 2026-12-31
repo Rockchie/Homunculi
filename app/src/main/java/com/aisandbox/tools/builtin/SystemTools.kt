@@ -136,3 +136,41 @@ class RememberTool : Tool {
         return ToolResult.Success("remembered: $key = $value")
     }
 }
+
+/* The master preferences document is ONE user_preferences row (key
+   "master_preferences"). It is rendered as its own section of the system
+   prompt, so the agent may only rewrite it after the user agreed. */
+class UpdatePreferencesTool : Tool {
+    override val id = "core.update_preferences"
+    override val version = "1.0"
+    override val description = "Replace or append to the user's master preferences document, which is injected into every chat's system prompt. ONLY call this AFTER the user has explicitly agreed to the change: if the user states a preference that contradicts that document, ask them first whether to update it, and never rewrite it silently. Use mode 'replace' to rewrite the whole document, or mode 'append' to add to the end of it."
+    override val capability = Capability.NONE
+    override val parametersJson = """{"type":"object","properties":{"content":{"type":"string","description":"The new document text (replace), or the text to add at the end (append)."},"mode":{"type":"string","enum":["replace","append"],"description":"replace (default) overwrites the whole document; append adds content at the end."}},"required":["content"]}"""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+        val content = args["content"]?.jsonPrimitive?.contentOrNull
+        if (content.isNullOrBlank()) return ToolResult.Error("missing content")
+        val mode = args["mode"]?.jsonPrimitive?.contentOrNull?.lowercase() ?: "replace"
+        val dao = ctx.db.userPreferenceDao()
+        val next = when (mode) {
+            "replace" -> content
+            "append" -> {
+                val current = dao.getValue(MASTER_PREFERENCES_KEY)
+                if (current.isNullOrBlank()) content else current.trimEnd() + "\n" + content
+            }
+            else -> return ToolResult.Error("unknown mode '$mode' (use 'replace' or 'append')")
+        }
+        dao.upsert(
+            com.aisandbox.data.db.UserPreferenceEntity(
+                MASTER_PREFERENCES_KEY, next, System.currentTimeMillis()
+            )
+        )
+        return ToolResult.Success(
+            "master preferences saved ($mode): ${next.length} characters. Applies to every chat from now on."
+        )
+    }
+
+    companion object {
+        const val MASTER_PREFERENCES_KEY = "master_preferences"
+    }
+}

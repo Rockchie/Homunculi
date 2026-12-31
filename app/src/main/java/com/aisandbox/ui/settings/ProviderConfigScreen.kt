@@ -28,6 +28,15 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
     var showAgentDialog by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<ProviderConfigEntity?>(null) }
     var editingAgent by remember { mutableStateOf<AgentEntity?>(null) }
+    var showPreferences by remember { mutableStateOf(false) }
+
+    /* The master preferences editor needs the whole screen for a long document,
+       so it replaces Settings instead of opening in a dialog. It handles its own
+       back gesture while it is open. */
+    if (showPreferences) {
+        MasterPreferencesScreen(container) { showPreferences = false }
+        return
+    }
 
     /* Back gesture closes Settings instead of the app. The dialogs are separate
        windows, so they take back first while one is open. */
@@ -66,6 +75,19 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { showPreferences = true }
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Master preferences", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Standing instructions injected into every chat",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
             item { Text("Providers", style = MaterialTheme.typography.titleMedium) }
             items(providers, key = { it.id }) { p ->
                 Card(

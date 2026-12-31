@@ -84,6 +84,9 @@ class AppContainer(private val app: Application) {
             register(FinishTaskTool())
             register(SpawnWorkerTool())
             register(RememberTool())
+            /* The agent may rewrite the master preferences document, but only
+               after the user agreed — the rule is in the tool description. */
+            register(UpdatePreferencesTool())
             register(RunPreviewTool())
             register(SetPreviewEntryTool())
             register(StopPreviewTool())

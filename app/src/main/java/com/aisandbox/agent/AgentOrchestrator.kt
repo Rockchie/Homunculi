@@ -487,9 +487,18 @@ class AgentOrchestrator(
                 appendLine(memory.content)
                 appendLine()
             }
-            if (prefs.isNotEmpty()) {
+            val masterPreferences = prefs.firstOrNull { it.key == "master_preferences" }?.value
+            if (!masterPreferences.isNullOrBlank()) {
+                appendLine("# What the user wants from you (their standing preferences)")
+                appendLine(masterPreferences)
+                appendLine()
+                appendLine("If the user states a preference that contradicts this document, ASK the user whether to update the master preference before changing it; do not silently rewrite it. Only call core_update_preferences after they agree.")
+                appendLine()
+            }
+            val otherPreferences = prefs.filter { it.key != "master_preferences" }
+            if (otherPreferences.isNotEmpty()) {
                 appendLine("# User preferences")
-                prefs.forEach { appendLine("- ${it.key}: ${it.value}") }
+                otherPreferences.forEach { appendLine("- ${it.key}: ${it.value}") }
                 appendLine()
             }
             appendLine("# Available tools (call these exact underscore names)")
