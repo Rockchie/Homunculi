@@ -18,6 +18,10 @@ import com.aisandbox.modules.ModuleStorage
 import com.aisandbox.modules.ModuleToolBridge
 import com.aisandbox.preview.PreviewManager
 import com.aisandbox.security.CredentialStore
+import com.aisandbox.skills.ListSkillsTool
+import com.aisandbox.skills.LoadSkillTool
+import com.aisandbox.skills.SkillRegistry
+import com.aisandbox.skills.WriteSkillTool
 import com.aisandbox.tools.ToolRegistry
 import com.aisandbox.tools.builtin.*
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +46,7 @@ class AppContainer(private val app: Application) {
     val moduleRegistry: ModuleRegistry by lazy { ModuleRegistry(app) }
     val moduleStorage: ModuleStorage by lazy { ModuleStorage(app) }
     val moduleLogStore: ModuleLogStore by lazy { ModuleLogStore() }
+    val skillRegistry: SkillRegistry by lazy { SkillRegistry(app) }
     private val moduleScope by lazy { CoroutineScope(Dispatchers.IO + SupervisorJob()) }
     val moduleAgentProxy: ModuleAgentProxy by lazy {
         ModuleAgentProxy(database, credentialStore, providerFactory, moduleScope)
@@ -50,10 +55,16 @@ class AppContainer(private val app: Application) {
 
     val toolRegistry: ToolRegistry by lazy {
         ToolRegistry().apply {
-            /* A module's manifest can declare tools; they become agent tools
-               only if the module also holds the agent.tools permission. */
+            /* Built per request, so core.list_skills always carries the current
+               skill index in its description and module tools appear as soon as
+               a module is installed. Writing a skill needs files.write. */
             setDynamicProvider {
-                moduleRegistry.modules.value.flatMap { m ->
+                val skillTools = listOf(
+                    ListSkillsTool(skillRegistry),
+                    LoadSkillTool(skillRegistry),
+                    WriteSkillTool(skillRegistry),
+                )
+                skillTools + moduleRegistry.modules.value.flatMap { m ->
                     if (ModulePermission.AGENT_TOOLS !in m.manifest.permissions) return@flatMap emptyList()
                     m.manifest.tools.map { decl ->
                         ModuleTool(m.manifest.id, decl, moduleToolBridge)
