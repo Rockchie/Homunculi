@@ -74,6 +74,8 @@ class AppContainer(private val app: Application) {
             register(UninstallModuleTool())
             register(GetModuleLogsTool())
             register(TestModuleTool())
+            register(HttpRequestTool())
+            register(WebFetchTool())
         }
     }
 
