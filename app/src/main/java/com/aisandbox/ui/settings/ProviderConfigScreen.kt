@@ -1,5 +1,6 @@
 package com.aisandbox.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,10 @@ fun ProviderConfigScreen(container: AppContainer, onBack: () -> Unit) {
     var showAgentDialog by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<ProviderConfigEntity?>(null) }
     var editingAgent by remember { mutableStateOf<AgentEntity?>(null) }
+
+    /* Back gesture closes Settings instead of the app. The dialogs are separate
+       windows, so they take back first while one is open. */
+    BackHandler { onBack() }
 
     Scaffold(
         topBar = {
