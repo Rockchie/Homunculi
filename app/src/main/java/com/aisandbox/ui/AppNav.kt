@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aisandbox.data.ProjectRepository
 import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.di.AppContainer
 import com.aisandbox.ui.artifacts.ArtifactsScreen
@@ -54,6 +55,7 @@ fun AppNav(container: AppContainer) {
         }
     )
     val projects by projectVm.items.collectAsState()
+    val projectItems by projectVm.projectItems.collectAsState()
     val widthDp = LocalConfiguration.current.screenWidthDp
     val isCompact = widthDp < 600
     val c = forgeColors
@@ -98,6 +100,9 @@ fun AppNav(container: AppContainer) {
                         ChatListScreen(
                             projects = projects,
                             onOpen = { activeProjectId = it },
+                            onQuickChat = {
+                                projectVm.ensureScratch { id -> activeProjectId = id }
+                            },
                             onCreateAndOpen = { text ->
                                 val name = text.take(40).ifBlank { "New chat" }
                                 projectVm.create(name, "") { id -> activeProjectId = id }
@@ -114,7 +119,7 @@ fun AppNav(container: AppContainer) {
                     }
                     AppTab.PROJECTS -> if (activeProject == null) {
                         ProjectListScreen(
-                            projects = projects,
+                            projects = projectItems,
                             onOpen = { activeProjectId = it },
                             onNewProject = { showNewProjectDialog = true },
                             onSettings = { settingsOpen = true },
@@ -174,9 +179,11 @@ fun AppNav(container: AppContainer) {
             ExpandedLayout(
                 tab = tab,
                 projects = projects,
+                projectList = projectItems,
                 activeProject = activeProject,
                 onSelectProject = { activeProjectId = it },
                 onNewProject = { showNewProjectDialog = true },
+                onQuickChat = { projectVm.ensureScratch { id -> activeProjectId = id } },
                 container = container,
                 chatOpen = chatOpen,
                 onToggleChat = { chatOpen = !chatOpen },
@@ -203,9 +210,11 @@ fun AppNav(container: AppContainer) {
 private fun ExpandedLayout(
     tab: AppTab,
     projects: List<ProjectEntity>,
+    projectList: List<ProjectEntity>,
     activeProject: ProjectEntity?,
     onSelectProject: (String?) -> Unit,
     onNewProject: () -> Unit,
+    onQuickChat: () -> Unit,
     container: AppContainer,
     chatOpen: Boolean,
     onToggleChat: () -> Unit,
@@ -221,6 +230,8 @@ private fun ExpandedLayout(
     }
 
     var listWidth by remember { mutableFloatStateOf(300f) }
+    /* The Projects tab hides the built-in scratch chat; Chat shows every chat. */
+    val listItems = if (tab == AppTab.PROJECTS) projectList else projects
 
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxHeight().width(listWidth.dp)) {
@@ -244,10 +255,15 @@ private fun ExpandedLayout(
                         if (tab == AppTab.PROJECTS) {
                             TextButton(onClick = onNewProject) { Text("+ New", color = c.text) }
                         }
+                        if (tab == AppTab.CHAT &&
+                            listItems.none { it.id == ProjectRepository.SCRATCH_ID }
+                        ) {
+                            TextButton(onClick = onQuickChat) { Text("Quick chat", color = c.text) }
+                        }
                     }
                     HorizontalDivider(color = c.border)
 
-                    if (projects.isEmpty()) {
+                    if (listItems.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Text("No projects yet", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
                         }
@@ -257,7 +273,7 @@ private fun ExpandedLayout(
                             contentPadding = PaddingValues(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            items(projects, key = { it.id }) { p ->
+                            items(listItems, key = { it.id }) { p ->
                                 val selected = p.id == activeProject?.id
                                 Surface(
                                     onClick = { onSelectProject(p.id) },
@@ -345,6 +361,7 @@ private fun ExpandedLayout(
 private fun ChatListScreen(
     projects: List<ProjectEntity>,
     onOpen: (String) -> Unit,
+    onQuickChat: () -> Unit,
     onCreateAndOpen: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -367,6 +384,39 @@ private fun ChatListScreen(
             }
         }
         HorizontalDivider(color = c.border)
+
+        /* Once the project-less chat exists it is just another row in the list below. */
+        if (projects.none { it.id == ProjectRepository.SCRATCH_ID }) {
+            Surface(
+                onClick = onQuickChat,
+                shape = RoundedCornerShape(20.dp),
+                color = c.surface,
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Bolt,
+                        contentDescription = null,
+                        tint = c.textMuted,
+                        modifier = Modifier.padding(end = 12.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Quick chat",
+                            style = MaterialTheme.typography.title,
+                            color = c.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "No project",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textMuted,
+                        )
+                    }
+                }
+            }
+        }
 
         if (projects.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
