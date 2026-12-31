@@ -304,6 +304,19 @@ private fun ThreadTreeItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                // Working spinner: thread.status is flipped to RUNNING by
+                // AgentOrchestrator.run() per threadId and observeAllForProject
+                // re-emits on the update, so a worker spawned mid-run spins here
+                // without opening it. Per-thread status means a finishing worker
+                // cannot clear its parent's spinner.
+                if (thread.status == ThreadStatus.RUNNING) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = c.primary,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     thread.status.name.lowercase().replaceFirstChar { it.titlecase() },
                     style = MaterialTheme.typography.labelSmall,
