@@ -90,7 +90,14 @@ class WorkspaceViewModel(
             _project.value = p
             val tid = requestedThreadId.ifEmpty { p?.rootThreadId ?: "" }
             if (tid.isNotEmpty()) {
+                /* One synchronous read so the first frame already has a title,
+                   then keep watching the row. Without this the thread was a
+                   one-shot snapshot: status never changed while the screen was
+                   open, so the Done/Paused/Failed line never appeared. */
                 _thread.value = threads.getById(tid)
+                launch {
+                    threads.observeById(tid).collect { fresh -> _thread.value = fresh }
+                }
             }
             _loaded.value = true
         }
