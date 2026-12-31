@@ -12,8 +12,10 @@ import com.aisandbox.data.db.AppDatabase
 import com.aisandbox.fs.SafBroker
 import com.aisandbox.modules.ModuleAgentProxy
 import com.aisandbox.modules.ModuleLogStore
+import com.aisandbox.modules.ModulePermission
 import com.aisandbox.modules.ModuleRegistry
 import com.aisandbox.modules.ModuleStorage
+import com.aisandbox.modules.ModuleToolBridge
 import com.aisandbox.preview.PreviewManager
 import com.aisandbox.security.CredentialStore
 import com.aisandbox.tools.ToolRegistry
@@ -44,9 +46,21 @@ class AppContainer(private val app: Application) {
     val moduleAgentProxy: ModuleAgentProxy by lazy {
         ModuleAgentProxy(database, credentialStore, providerFactory, moduleScope)
     }
+    val moduleToolBridge: ModuleToolBridge by lazy { ModuleToolBridge(moduleRegistry, app) }
 
     val toolRegistry: ToolRegistry by lazy {
         ToolRegistry().apply {
+            /* A module's manifest can declare tools; they become agent tools
+               only if the module also holds the agent.tools permission. */
+            setDynamicProvider {
+                moduleRegistry.modules.value.flatMap { m ->
+                    if (ModulePermission.AGENT_TOOLS !in m.manifest.permissions) return@flatMap emptyList()
+                    m.manifest.tools.map { decl ->
+                        ModuleTool(m.manifest.id, decl, moduleToolBridge)
+                    }
+                }
+            }
+
             register(ListFilesTool())
             register(ReadFileTool())
             register(WriteFileTool())
