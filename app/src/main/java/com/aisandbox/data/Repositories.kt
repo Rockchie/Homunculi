@@ -35,6 +35,7 @@ class ProjectRepository(private val db: AppDatabase) {
 
 class ThreadRepository(private val db: AppDatabase) {
     fun observeVisible(projectId: String) = db.threadDao().observeVisibleForProject(projectId)
+    fun observeById(id: String) = db.threadDao().observeById(id)
     suspend fun getById(id: String) = db.threadDao().getById(id)
 }
 
