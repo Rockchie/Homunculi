@@ -290,6 +290,7 @@ private fun ModuleWebView(
                     storage = container.moduleStorage,
                     agentProxy = container.moduleAgentProxy,
                     logStore = logStore,
+                    credentials = container.credentialStore,
                     context = ctx,
                     mainHandler = mainHandler,
                     webViewProvider = { webViewRef[0] },
