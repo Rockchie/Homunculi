@@ -18,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aisandbox.data.db.MessageEntity
+import com.aisandbox.data.db.ThreadEntity
 import com.aisandbox.data.db.ThreadStatus
 import com.aisandbox.ui.preview.PreviewPane
 import design.forge.forgeColors
@@ -51,13 +51,15 @@ fun ChatPane(
     val project by vm.project.collectAsState()
     val thread by vm.thread.collectAsState()
     val loaded by vm.loaded.collectAsState()
-    var input by remember { mutableStateOf("") }
+    val draft by vm.draft.collectAsState()
+    val allThreads by vm.allThreads.collectAsState()
     val listState = rememberLazyListState()
 
     /* An artifact tapped in the chat opens the preview OVER the chat, with a
-       back arrow top-left. The system back gesture closes it too, rather than
-       leaving the app. */
+       back arrow top-left. The system back gesture closes it too. */
     var openArtifact by remember(vm) { mutableStateOf<String?>(null) }
+    var showThreads by remember(vm) { mutableStateOf(false) }
+
     val artifactPath = openArtifact
     if (artifactPath != null) {
         BackHandler { openArtifact = null }
@@ -65,10 +67,24 @@ fun ChatPane(
         return
     }
 
+    if (showThreads) {
+        BackHandler { showThreads = false }
+        ThreadSheet(
+            threads = allThreads,
+            currentId = thread?.id,
+            onClose = { showThreads = false },
+        )
+        return
+    }
+
     val visibleMessages = remember(messages) {
         messages.filter { m ->
             if (m.role == "user" && m.content?.startsWith("[auto]") == true) false else true
         }
+    }
+
+    val subagentCount = remember(allThreads, thread?.id) {
+        allThreads.count { it.parentThreadId == thread?.id }
     }
 
     val statusLine: String? = remember(thread?.status, isRunning, visibleMessages.size) {
@@ -116,9 +132,6 @@ fun ChatPane(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    // Working spinner next to the chat title. Driven by
-                    // vm.isRunning, which is per threadId (orchestrator.runStates),
-                    // so a finishing worker never clears its parent's spinner.
                     if (loaded && isRunning) {
                         Spacer(Modifier.width(8.dp))
                         CircularProgressIndicator(
@@ -138,6 +151,22 @@ fun ChatPane(
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
                 )
+            }
+            /* Threads live here now rather than in their own tab: one tap shows
+               this chat's threads and any sub-agent chats it spawned. */
+            Row(
+                Modifier.clickable { showThreads = true }.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AccountTree, contentDescription = "Threads", tint = c.textMuted)
+                if (subagentCount > 0) {
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        subagentCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textMuted,
+                    )
+                }
             }
             if (loaded && project?.folderUri == null && onGrantFolder != null) {
                 TextButton(onClick = onGrantFolder) { Text("Grant", color = c.text) }
@@ -196,7 +225,12 @@ fun ChatPane(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(visibleMessages, key = { it.id }) { msg ->
-                        MessageRow(msg, onOpenArtifact = { openArtifact = it })
+                        MessageRow(
+                            msg = msg,
+                            onOpenArtifact = { openArtifact = it },
+                            canRetry = msg.role == "assistant" && !isRunning && msg.id == visibleMessages.lastOrNull()?.id,
+                            onRetry = { vm.retry() },
+                        )
                     }
                     if (isRunning) {
                         item(key = "running") {
@@ -236,8 +270,8 @@ fun ChatPane(
             verticalAlignment = Alignment.Bottom,
         ) {
             OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
+                value = draft,
+                onValueChange = vm::setDraft,
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Message agent…", color = c.textSubtle) },
                 enabled = !isRunning,
@@ -265,13 +299,8 @@ fun ChatPane(
                 ) { Icon(Icons.Rounded.Stop, contentDescription = "Stop") }
             } else {
                 Button(
-                    onClick = {
-                        if (input.isNotBlank()) {
-                            vm.send(input.trim())
-                            input = ""
-                        }
-                    },
-                    enabled = input.isNotBlank() && loaded,
+                    onClick = { if (draft.isNotBlank()) vm.send(draft.trim()) },
+                    enabled = draft.isNotBlank() && loaded,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = c.primary,
@@ -284,12 +313,114 @@ fun ChatPane(
 }
 
 @Composable
-private fun MessageRow(msg: MessageEntity, onOpenArtifact: (String) -> Unit) {
+private fun ThreadSheet(
+    threads: List<ThreadEntity>,
+    currentId: String?,
+    onClose: () -> Unit,
+) {
+    val c = forgeColors
+    Column(
+        Modifier.fillMaxSize().background(c.surfacePage)
+            .statusBarsPadding().navigationBarsPadding()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back to chat", tint = c.text)
+            }
+            Text(
+                "Threads in this chat",
+                style = MaterialTheme.typography.title,
+                color = c.text,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+        }
+        HorizontalDivider(color = c.border)
+
+        if (threads.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No threads yet", style = MaterialTheme.typography.body, color = c.textMuted)
+            }
+            return
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(threads, key = { it.id }) { t ->
+                val depth = depthOf(t, threads)
+                Surface(
+                    onClick = onClose,
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (t.id == currentId) c.primarySoft else c.surface,
+                    modifier = Modifier.fillMaxWidth().padding(start = (depth * 18).dp),
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (t.kind.name == "WORKER") Icons.Rounded.SubdirectoryArrowRight else Icons.Rounded.Chat,
+                            contentDescription = null,
+                            tint = c.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                t.title,
+                                style = MaterialTheme.typography.title,
+                                color = c.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                t.status.name.lowercase().replaceFirstChar { it.titlecase() },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.textMuted,
+                            )
+                        }
+                        if (t.status == ThreadStatus.RUNNING) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = c.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun depthOf(t: ThreadEntity, all: List<ThreadEntity>): Int {
+    var depth = 0
+    var cur = t
+    while (true) {
+        val parent = all.firstOrNull { it.id == cur.parentThreadId } ?: break
+        depth++
+        cur = parent
+        if (depth > 8) break
+    }
+    return depth
+}
+
+@Composable
+private fun MessageRow(
+    msg: MessageEntity,
+    onOpenArtifact: (String) -> Unit,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+) {
     val artifacts = remember(msg.id) { artifactPathsFrom(msg) }
     Column {
         when {
             msg.role == "tool" -> ToolResultCard(msg)
-            msg.role == "assistant" -> AssistantRow(msg)
+            msg.role == "assistant" -> AssistantRow(msg, canRetry = canRetry, onRetry = onRetry)
             else -> UserBubble(msg)
         }
         artifacts.forEach { path ->
@@ -298,9 +429,6 @@ private fun MessageRow(msg: MessageEntity, onOpenArtifact: (String) -> Unit) {
     }
 }
 
-/* An HTML file the agent wrote in this turn, found from the tool call itself:
-   no extra bookkeeping, and it survives a restart because the message row is
-   the source of truth. */
 private fun artifactPathsFrom(msg: MessageEntity): List<String> {
     val raw = msg.toolCallsJson ?: return emptyList()
     return try {
@@ -466,7 +594,7 @@ private fun UserBubble(msg: MessageEntity) {
 }
 
 @Composable
-private fun AssistantRow(msg: MessageEntity) {
+private fun AssistantRow(msg: MessageEntity, canRetry: Boolean, onRetry: () -> Unit) {
     val c = forgeColors
     val clipboard = LocalClipboardManager.current
     var reasoningExpanded by remember(msg.id) { mutableStateOf(false) }
@@ -476,7 +604,6 @@ private fun AssistantRow(msg: MessageEntity) {
     val hasToolCalls = !msg.toolCallsJson.isNullOrBlank()
 
     if (!hasContent && !hasReasoning && hasToolCalls) {
-        // Empty assistant turn that just emitted tool calls — show a small marker.
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
             Text(
                 "→ calling tools…",
@@ -507,6 +634,16 @@ private fun AssistantRow(msg: MessageEntity) {
                         color = c.textMuted,
                         modifier = Modifier.weight(1f),
                     )
+                    if (canRetry) {
+                        IconButton(onClick = onRetry, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Try again",
+                                tint = c.textMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { clipboard.setText(AnnotatedString(msg.content ?: msg.reasoning ?: "")) },
                         modifier = Modifier.size(28.dp),

@@ -66,12 +66,27 @@ class WorkspaceViewModel(
 
     private val _localRunning = MutableStateFlow(false)
 
+    /* Unsent text. Lives in the ViewModel, which the activity-scoped store keeps
+       alive across tab switches, so wandering off to another screen and coming
+       back still has what you were typing. Nothing is sent on the way out. */
+    private val _draft = MutableStateFlow("")
+    val draft: StateFlow<String> = _draft.asStateFlow()
+
     private var currentJob: Job? = null
 
     val messages: StateFlow<List<MessageEntity>> = _thread
         .flatMapLatest { t ->
             if (t == null) flowOf(emptyList())
             else db.messageDao().observeByThread(t.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /* Every thread in this project, for the thread sheet and the sub-agent
+       links in the chat. */
+    val allThreads: StateFlow<List<ThreadEntity>> = _project
+        .flatMapLatest { p ->
+            if (p == null) flowOf(emptyList())
+            else db.threadDao().observeAllForProject(p.id)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -84,6 +99,9 @@ class WorkspaceViewModel(
         .map { it[projectId] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    fun setDraft(text: String) { _draft.value = text }
+    fun clearDraft() { _draft.value = "" }
+
     init {
         viewModelScope.launch {
             val p = projects.getById(projectId)
@@ -91,9 +109,7 @@ class WorkspaceViewModel(
             val tid = requestedThreadId.ifEmpty { p?.rootThreadId ?: "" }
             if (tid.isNotEmpty()) {
                 /* One synchronous read so the first frame already has a title,
-                   then keep watching the row. Without this the thread was a
-                   one-shot snapshot: status never changed while the screen was
-                   open, so the Done/Paused/Failed line never appeared. */
+                   then keep watching the row. */
                 _thread.value = threads.getById(tid)
                 launch {
                     threads.observeById(tid).collect { fresh -> _thread.value = fresh }
@@ -120,6 +136,7 @@ class WorkspaceViewModel(
         val t = _thread.value ?: return
         if (isRunning.value) return
         _error.value = null
+        clearDraft()
         currentJob = viewModelScope.launch {
             val defaultAgent = db.agentDao().getDefault()
             if (defaultAgent == null) {
@@ -168,6 +185,43 @@ class WorkspaceViewModel(
             } catch (t: Throwable) {
                 if (t !is kotlinx.coroutines.CancellationException) {
                     _error.value = t.message ?: "run failed"
+                }
+                _pendingTool.value = null
+            } finally {
+                _localRunning.value = false
+                WorkSessionService.stop(appContext)
+            }
+        }
+    }
+
+    /* Re-run the loop on the same history — the cheap "that wasn't right, try
+       again" without retyping anything. */
+    fun retry() {
+        val t = _thread.value ?: return
+        if (isRunning.value) return
+        _error.value = null
+        currentJob = viewModelScope.launch {
+            _localRunning.value = true
+            WorkSessionService.start(appContext)
+            try {
+                orchestrator.run(t.id) { event ->
+                    when (event) {
+                        is OrchestratorEvent.ToolCallStarted -> _pendingTool.value = event.toolId
+                        is OrchestratorEvent.ToolCallFinished -> _pendingTool.value = null
+                        is OrchestratorEvent.Completed -> {
+                            _pendingTool.value = null
+                            _refreshTick.update { it + 1 }
+                        }
+                        is OrchestratorEvent.Error -> {
+                            _error.value = event.message
+                            _pendingTool.value = null
+                        }
+                        else -> {}
+                    }
+                }
+            } catch (t: Throwable) {
+                if (t !is kotlinx.coroutines.CancellationException) {
+                    _error.value = t.message ?: "retry failed"
                 }
                 _pendingTool.value = null
             } finally {
