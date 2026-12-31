@@ -130,6 +130,13 @@ class RememberTool : Tool {
     override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
         val key = args["key"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("missing key")
         val value = args["value"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("missing value")
+        /* The master preferences document is one row with its own tool, which
+           asks the user first. A generic remember must never rewrite it. */
+        if (key.trim() == UpdatePreferencesTool.MASTER_PREFERENCES_KEY) {
+            return ToolResult.Error(
+                "key '${UpdatePreferencesTool.MASTER_PREFERENCES_KEY}' is the master preferences document: use core.update_preferences instead, and only after the user agreed to the change."
+            )
+        }
         ctx.db.userPreferenceDao().upsert(
             com.aisandbox.data.db.UserPreferenceEntity(key, value, System.currentTimeMillis())
         )

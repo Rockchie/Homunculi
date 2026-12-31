@@ -87,6 +87,9 @@ class AppContainer(private val app: Application) {
             /* The agent may rewrite the master preferences document, but only
                after the user agreed — the rule is in the tool description. */
             register(UpdatePreferencesTool())
+            /* The agent decides what counts as an artifact, so the Artifacts
+               screen shows its picks instead of guessing from extensions. */
+            register(RegisterArtifactTool())
             register(RunPreviewTool())
             register(SetPreviewEntryTool())
             register(StopPreviewTool())

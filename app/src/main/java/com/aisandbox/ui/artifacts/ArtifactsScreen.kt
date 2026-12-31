@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aisandbox.artifacts.ArtifactRecord
+import com.aisandbox.artifacts.ArtifactStore
 import com.aisandbox.data.db.ProjectEntity
 import com.aisandbox.di.AppContainer
 import com.aisandbox.fs.FileEntry
@@ -57,6 +59,9 @@ fun ArtifactsScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val c = forgeColors
+    /* The agent decides what is an artifact. The folder scan below only fills in
+       what it never registered, so nothing built before this existed is lost. */
+    val artifactStore = remember(container) { ArtifactStore(container.appContext) }
     var items by remember { mutableStateOf<List<ArtifactItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var openHtmlPath by remember { mutableStateOf<String?>(null) }
@@ -83,7 +88,11 @@ fun ArtifactsScreen(
     LaunchedEffect(project.id, project.folderUri) {
         loading = true
         val folder = project.folderUri
-        items = if (folder == null) emptyList() else scanArtifacts(container, Uri.parse(folder))
+        items = if (folder == null) {
+            emptyList()
+        } else {
+            scanArtifacts(container, Uri.parse(folder), artifactStore.list(project.id))
+        }
         loading = false
     }
 
@@ -139,7 +148,9 @@ fun ArtifactsScreen(
             IconButton(onClick = {
                 scope.launch {
                     loading = true
-                    items = project.folderUri?.let { scanArtifacts(container, Uri.parse(it)) } ?: emptyList()
+                    items = project.folderUri?.let { uri ->
+                        scanArtifacts(container, Uri.parse(uri), artifactStore.list(project.id))
+                    } ?: emptyList()
                     loading = false
                 }
             }) { Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = c.textMuted) }
@@ -172,7 +183,7 @@ fun ArtifactsScreen(
                         Text("No artifacts yet", style = MaterialTheme.typography.title, color = c.text)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Built HTML pages and ZIPs will appear here.",
+                            "What the agent registers will appear here, along with any HTML pages and ZIPs it built.",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textMuted,
                         )
@@ -223,9 +234,12 @@ private fun ArtifactCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    when (item.kind) {
-                        "HTML" -> Icons.Rounded.Web
-                        "ZIP" -> Icons.Rounded.FolderZip
+                    when (item.kind.lowercase()) {
+                        "html", "htm", "page", "demo", "game" -> Icons.Rounded.Web
+                        "zip" -> Icons.Rounded.FolderZip
+                        "photo" -> Icons.Rounded.Image
+                        "video" -> Icons.Rounded.PlayArrow
+                        "audio" -> Icons.Rounded.MusicNote
                         else -> Icons.Rounded.Description
                     },
                     contentDescription = null,
@@ -268,7 +282,11 @@ private fun ArtifactCard(
     }
 }
 
-private suspend fun scanArtifacts(container: AppContainer, folderUri: Uri): List<ArtifactItem> =
+private suspend fun scanArtifacts(
+    container: AppContainer,
+    folderUri: Uri,
+    registered: List<ArtifactRecord> = emptyList(),
+): List<ArtifactItem> =
     withContext(Dispatchers.IO) {
         val all = mutableListOf<FileEntry>()
         suspend fun walk(path: String, depth: Int) {
@@ -284,11 +302,40 @@ private suspend fun scanArtifacts(container: AppContainer, folderUri: Uri): List
             }
         }
         walk("", 0)
+        val byPath = all.associateBy { it.relativePath }
 
+        /* What the agent registered comes first and carries its own kind and
+           title. A registered path that no longer exists still shows, so a
+           broken build is visible instead of silently missing. */
+        val agentItems = registered.reversed().map { rec ->
+            val entry = byPath[rec.path] ?: FileEntry(
+                name = rec.path.substringAfterLast('/'),
+                isDirectory = false,
+                sizeBytes = 0L,
+                relativePath = rec.path,
+                lastModified = 0L,
+            )
+            val ext = entry.name.substringAfterLast('.', "").lowercase()
+            val isHtml = ext == "html" || ext == "htm"
+            ArtifactItem(
+                entry = entry,
+                kind = rec.kind.ifBlank { "other" },
+                category = "artefact",
+                displayName = rec.title.ifBlank {
+                    if (isHtml) entry.name.removeSuffix(".$ext") else entry.name
+                },
+                sizeLabel = if (entry.sizeBytes > 0) formatSize(entry.sizeBytes) else "—",
+                isHtml = isHtml,
+            )
+        }
+        val taken = agentItems.map { it.entry.relativePath }.toSet()
+
+        /* Fallback for anything the agent never registered: still guessed from
+           the extension, as before. */
         val allowed = setOf("html", "htm", "zip")
-        all.filter { e ->
+        val scanned = all.filter { e ->
             val ext = e.name.substringAfterLast('.', "").lowercase()
-            ext in allowed
+            ext in allowed && e.relativePath !in taken
         }
             .sortedWith(
                 compareByDescending<FileEntry> { it.lastModified }
@@ -316,4 +363,5 @@ private suspend fun scanArtifacts(container: AppContainer, folderUri: Uri): List
                     isHtml = ext == "html" || ext == "htm",
                 )
             }
+        agentItems + scanned
     }
