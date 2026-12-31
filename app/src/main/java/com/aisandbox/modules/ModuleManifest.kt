@@ -32,5 +32,11 @@ object ModulePermission {
     const val UI_TOAST = "ui.toast"
     const val AGENT_TOOLS = "agent.tools"
 
-    val all = setOf(STORAGE_READ, STORAGE_WRITE, AGENT_CHAT, UI_TOAST, AGENT_TOOLS)
+    /* Lets a module hand a secret to the encrypted vault so the agent's
+       core.http_request can use it without the secret ever entering the
+       transcript. The value is write-only from the module's side: there is no
+       bridge call to read one back. */
+    const val CREDENTIALS_WRITE = "credentials.write"
+
+    val all = setOf(STORAGE_READ, STORAGE_WRITE, AGENT_CHAT, UI_TOAST, AGENT_TOOLS, CREDENTIALS_WRITE)
 }
