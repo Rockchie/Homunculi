@@ -59,6 +59,7 @@ fun ChatPane(
        back arrow top-left. The system back gesture closes it too. */
     var openArtifact by remember(vm) { mutableStateOf<String?>(null) }
     var showThreads by remember(vm) { mutableStateOf(false) }
+    var showCheckpoints by remember(vm) { mutableStateOf(false) }
 
     val artifactPath = openArtifact
     if (artifactPath != null) {
@@ -74,6 +75,12 @@ fun ChatPane(
             currentId = thread?.id,
             onClose = { showThreads = false },
         )
+        return
+    }
+
+    if (showCheckpoints) {
+        BackHandler { showCheckpoints = false }
+        CheckpointOverlay(vm = vm, onClose = { showCheckpoints = false })
         return
     }
 
@@ -151,6 +158,11 @@ fun ChatPane(
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textMuted,
                 )
+            }
+            /* A snapshot of the folder is taken before every run: one tap lists
+               them and can roll the folder back. */
+            IconButton(onClick = { showCheckpoints = true }) {
+                Icon(Icons.Rounded.History, contentDescription = "Checkpoints", tint = c.textMuted)
             }
             /* Threads live here now rather than in their own tab: one tap shows
                this chat's threads and any sub-agent chats it spawned. */

@@ -2,6 +2,7 @@ package com.aisandbox.agent
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.aisandbox.data.ProjectMemoryRepository
 import com.aisandbox.data.ToolUsageRepository
 import com.aisandbox.data.db.*
@@ -57,6 +58,9 @@ class AgentOrchestrator(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _runStates = MutableStateFlow<Map<String, RunState>>(emptyMap())
     val runStates: StateFlow<Map<String, RunState>> = _runStates
+
+    /* Snapshots of the project folder, one per run (see takeCheckpoint). */
+    private val checkpoints = CheckpointStore(appContext)
 
     /* The rolling summary of the older turns, one JSON file per thread. It is
        read on every turn build and written when a compaction succeeds. */
@@ -172,6 +176,11 @@ class AgentOrchestrator(
         val taskId = UUID.randomUUID().toString()
         val grantedCapabilities = parseCapabilities(agent.allowedCapabilitiesJson)
         val folderUri = project.folderUri?.let(Uri::parse)
+
+        /* One snapshot per run, taken before the loop can write anything, so a
+           bad turn has something to roll back to. Best effort: a checkpoint that
+           fails is logged and the run carries on. */
+        takeCheckpoint(project.id, folderUri, thread.title)
 
         setRunState(threadId, RunState(threadId, taskId, true, 0, null))
         db.threadDao().updateStatus(threadId, ThreadStatus.RUNNING)
@@ -633,5 +642,27 @@ class AgentOrchestrator(
     private fun parseHeaders(s: String?): Map<String, String> {
         if (s.isNullOrBlank()) return emptyMap()
         return try { json.decodeFromString<Map<String, String>>(s) } catch (_: Throwable) { emptyMap() }
+    }
+
+    /* Best effort: snapshotting the folder must never be the reason a run fails. */
+    private suspend fun takeCheckpoint(projectId: String, folderUri: Uri?, label: String) {
+        if (folderUri == null) return
+        try {
+            val result = checkpoints.create(
+                projectId = projectId,
+                folderUri = folderUri,
+                safBroker = safBroker,
+                label = label.ifBlank { "before this turn" },
+            )
+            result.onFailure { Log.w(TAG, "checkpoint skipped: ${it.message}") }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            Log.w(TAG, "checkpoint skipped: ${t.message}")
+        }
+    }
+
+    companion object {
+        private const val TAG = "Homunculi"
     }
 }

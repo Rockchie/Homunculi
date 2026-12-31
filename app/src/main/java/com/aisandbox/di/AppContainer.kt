@@ -110,6 +110,10 @@ class AppContainer(private val app: Application) {
             /* Folding the older turns into a summary happens on its own; this
                lets the agent ask for it between turns. */
             register(CompactContextTool())
+            /* Snapshots of the project folder taken before each run, so a bad
+               turn can be rolled back by the agent or from the chat header. */
+            register(ListCheckpointsTool())
+            register(RestoreCheckpointTool())
         }
     }
 

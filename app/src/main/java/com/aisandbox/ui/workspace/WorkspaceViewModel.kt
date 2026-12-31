@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aisandbox.WorkSessionService
 import com.aisandbox.agent.AgentOrchestrator
+import com.aisandbox.agent.CheckpointMeta
+import com.aisandbox.agent.CheckpointStore
 import com.aisandbox.agent.OrchestratorEvent
 import com.aisandbox.data.ProjectRepository
 import com.aisandbox.data.ThreadRepository
@@ -16,6 +18,7 @@ import com.aisandbox.data.db.ThreadEntity
 import com.aisandbox.fs.FileEntry
 import com.aisandbox.fs.SafBroker
 import com.aisandbox.preview.PreviewManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkspaceViewModel(
@@ -71,6 +75,13 @@ class WorkspaceViewModel(
        back still has what you were typing. Nothing is sent on the way out. */
     private val _draft = MutableStateFlow("")
     val draft: StateFlow<String> = _draft.asStateFlow()
+
+    /* Snapshots of the project folder, one taken before each run. The chat
+       header lists them and can write one back over the folder. */
+    private val checkpointStore = CheckpointStore(appContext)
+
+    private val _checkpoints = MutableStateFlow<List<CheckpointMeta>>(emptyList())
+    val checkpoints: StateFlow<List<CheckpointMeta>> = _checkpoints.asStateFlow()
 
     private var currentJob: Job? = null
 
@@ -327,5 +338,43 @@ class WorkspaceViewModel(
         return all.filter { it.lastModified > cutoff }
             .sortedByDescending { it.lastModified }
             .take(limit)
+    }
+
+    /* The checkpoints panel reads the store's own list, newest first. */
+    fun loadCheckpoints() {
+        viewModelScope.launch {
+            _checkpoints.value = withContext(Dispatchers.IO) {
+                try { checkpointStore.list(projectId) } catch (_: Throwable) { emptyList() }
+            }
+        }
+    }
+
+    /* Writes a snapshot back into the folder, then refreshes the preview if one
+       is running so the rolled-back files show up straight away. Nothing is
+       restored on its own: this only runs when the user (or the agent) asks. */
+    fun restoreCheckpoint(checkpointId: String, onDone: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val folder = _project.value?.folderUri
+        if (folder == null) {
+            _error.value = "Grant a project folder before restoring a checkpoint."
+            onDone(false, "No project folder granted")
+            return
+        }
+        viewModelScope.launch {
+            val result = checkpointStore.restore(checkpointId, Uri.parse(folder), safBroker)
+            result.fold(
+                onSuccess = { written ->
+                    _refreshTick.update { it + 1 }
+                    if (previewManager.sessions.value[projectId] != null) {
+                        try { previewManager.refreshPreview(projectId, folder) } catch (_: Throwable) { }
+                    }
+                    onDone(true, "Restored $written files from the checkpoint")
+                },
+                onFailure = { t ->
+                    val message = t.message ?: "restore failed"
+                    _error.value = message
+                    onDone(false, message)
+                },
+            )
+        }
     }
 }
