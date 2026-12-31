@@ -40,6 +40,9 @@ data class ArtifactItem(
     val displayName: String,
     val sizeLabel: String,
     val isHtml: Boolean,
+    /* The agent's one-line note from core.register_artifact. Only registered
+       items have one; a guessed file leaves it blank. */
+    val note: String = "",
 )
 
 private val SKIP_DIRS = setOf("node_modules", ".git", ".idea", "__MACOSX")
@@ -271,6 +274,17 @@ private fun ArtifactCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                /* The one-line note the agent attached when it registered this
+                   artifact — the reason it thinks the item is worth a look. */
+                if (item.note.isNotBlank()) {
+                    Text(
+                        item.note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (item.isHtml) {
@@ -326,6 +340,7 @@ private suspend fun scanArtifacts(
                 },
                 sizeLabel = if (entry.sizeBytes > 0) formatSize(entry.sizeBytes) else "—",
                 isHtml = isHtml,
+                note = rec.note,
             )
         }
         val taken = agentItems.map { it.entry.relativePath }.toSet()

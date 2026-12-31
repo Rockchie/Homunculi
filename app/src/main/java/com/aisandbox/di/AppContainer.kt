@@ -107,6 +107,9 @@ class AppContainer(private val app: Application) {
             register(TestModuleTool())
             register(HttpRequestTool())
             register(WebFetchTool())
+            /* Folding the older turns into a summary happens on its own; this
+               lets the agent ask for it between turns. */
+            register(CompactContextTool())
         }
     }
 

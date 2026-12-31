@@ -58,6 +58,11 @@ class AgentOrchestrator(
     private val _runStates = MutableStateFlow<Map<String, RunState>>(emptyMap())
     val runStates: StateFlow<Map<String, RunState>> = _runStates
 
+    /* The rolling summary of the older turns, one JSON file per thread. It is
+       read on every turn build and written when a compaction succeeds. */
+    private val compactionStore = CompactionStore(appContext)
+    private val compactor = ContextCompactor(db, compactionStore)
+
     private fun truncate(s: String, max: Int): String =
         if (s.length <= max) s else s.take(max) + "\n... [truncated]"
 
@@ -199,7 +204,14 @@ class AgentOrchestrator(
                 setRunState(threadId, RunState(threadId, taskId, true, totalTurns, null))
                 onEvent(OrchestratorEvent.TurnStarted(totalTurns))
 
-                val messages = buildMessageList(threadId, project, agent, grantedCapabilities)
+                /* Older turns get folded into one rolling summary before the
+                   list is built, so a long thread stays coherent without
+                   resending everything. A failure here never blocks the run. */
+                compactor.compact(threadId, taskId, adapter, providerConfig, agent.model)
+                val messages = buildMessageList(
+                    threadId, project, agent, grantedCapabilities,
+                    compactionStore.get(threadId),
+                )
                 val toolSchemas = tools.schemasFor(grantedCapabilities)
                 val textBuffer = StringBuilder()
                 val reasoningBuffer = StringBuilder()
@@ -395,6 +407,7 @@ class AgentOrchestrator(
         project: ProjectEntity,
         agent: AgentEntity,
         grantedCapabilities: Set<String>,
+        compaction: CompactionRecord? = null,
     ): List<ChatMessage> {
         val history = db.messageDao().getByThread(threadId)
         val memory = memoryRepo.get(project.id)
@@ -506,7 +519,17 @@ class AgentOrchestrator(
         }
 
         val raw = mutableListOf(ChatMessage(ChatMessage.Role.SYSTEM, systemPrompt))
+        /* The turns already folded into the rolling summary are dropped: the
+           summary stands in for them. It goes in before the tool-call repair
+           below, which passes SYSTEM messages through untouched. */
+        if (compaction != null) {
+            raw += ChatMessage(
+                ChatMessage.Role.SYSTEM,
+                "# Earlier in this conversation (summary by you)\n" + compaction.summary,
+            )
+        }
         history.forEach { m ->
+            if (compaction != null && m.seq <= compaction.coveredSeq) return@forEach
             val role = when (m.role) {
                 "system" -> ChatMessage.Role.SYSTEM
                 "user" -> ChatMessage.Role.USER
